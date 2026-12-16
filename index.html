@@ -6,6 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#121212" />
+  <link rel="manifest" href="./manifest.json" />
   <title>Clean Music Player</title>
   <style>
     :root {
@@ -22,6 +23,9 @@
       --danger-bg: #3a1a1a;
       --danger-border: #7a2e2e;
       --danger-text: #ff9e9e;
+      --warn-bg: #332914;
+      --warn-border: #7a5c1e;
+      --warn-text: #ffd98e;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -117,6 +121,16 @@
       font-size: 0.8rem;
       color: var(--muted);
       line-height: 1.3;
+    }
+    .offline-banner {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      line-height: 1.35;
+      margin-bottom: 10px;
     }
     .error-box {
       background: var(--error-bg);
@@ -432,6 +446,10 @@
     </div>
   </header>
 
+  <div id="offline-banner" class="offline-banner" style="display:none;">
+    Offline mode: Player UI and cached lists are loaded, but Spotify streaming and search require an internet connection.
+  </div>
+
   <div id="login-screen">
     <h2>Sign in to Spotify</h2>
     <p>Plays your saved playlists, searched songs, and curated stations with zero album art or video.</p>
@@ -613,6 +631,7 @@
       "user-read-playback-state"
     ].join(" ");
     const RECENT_STORAGE_KEY = "clean_player_recent_tracks_v1";
+    const CACHED_PLAYLISTS_KEY = "clean_player_cached_playlists_v1";
     const MAX_RECENT_TRACKS = 15;
 
     let accessToken = null;
@@ -637,7 +656,7 @@
     let currentPlaylistName = "";
     let currentPlaylistUri = null;
     let currentPlaylistTracks = [];
-    let cachedPlaylists = [];
+    let cachedPlaylists = loadCachedPlaylistsFromStorage();
     let curatedStationQuery = "";
     let curatedStationTitle = "";
     let curatedStationTracks = [];
@@ -651,6 +670,48 @@
     let seekPollInterval = null;
 
     indexTracks(recentlyPlayedTracks);
+
+    function registerPwaServiceWorker() {
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {
+            // Service worker registration failed silently
+          });
+        });
+      }
+    }
+
+    function updateNetworkBanner() {
+      const banner = document.getElementById("offline-banner");
+      if (!banner) return;
+      banner.style.display = navigator.onLine ? "none" : "block";
+    }
+
+    window.addEventListener("online", () => {
+      updateNetworkBanner();
+      if (!deviceId && typeof Spotify !== "undefined" && Spotify.Player) {
+        initSpotifyPlayer();
+      }
+    });
+    window.addEventListener("offline", updateNetworkBanner);
+
+    function loadCachedPlaylistsFromStorage() {
+      try {
+        const raw = localStorage.getItem(CACHED_PLAYLISTS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter((pl) => pl && pl.id && pl.name) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveCachedPlaylistsToStorage(list) {
+      try {
+        localStorage.setItem(CACHED_PLAYLISTS_KEY, JSON.stringify(list || []));
+      } catch (e) {
+        // Ignore storage quota errors
+      }
+    }
 
     function getActiveTargetDeviceId() {
       return targetPlaybackDeviceId || deviceId;
@@ -1000,6 +1061,9 @@
 
     // --- Spotify Web API Calls ---
     async function spotifyFetch(endpoint, options = {}) {
+      if (!navigator.onLine) {
+        throw new Error("Device is offline. Reconnect to Wi-Fi or mobile data to stream or search Spotify.");
+      }
       const token = await getValidToken();
       if (!token) {
         throw new Error("No valid login token. Tap Log Out and sign in again.");
@@ -1474,7 +1538,33 @@
     async function fetchUserPlaylists() {
       const data = await spotifyFetch("/me/playlists?limit=50");
       cachedPlaylists = ((data && data.items) || []).filter((pl) => pl && pl.id && pl.name);
+      saveCachedPlaylistsToStorage(cachedPlaylists);
       return cachedPlaylists;
+    }
+
+    function renderPlaylistItems(playlists, container) {
+      container.innerHTML = "";
+      playlists.forEach((pl) => {
+        const trackObj = pl.items || pl.tracks;
+        const trackCount = (trackObj && typeof trackObj.total === "number")
+          ? `${trackObj.total} tracks`
+          : "Playlist";
+
+        const div = document.createElement("div");
+        div.className = "list-item";
+        div.innerHTML = `
+          <div class="item-main">
+            <div class="item-title">${escapeHtml(pl.name)}</div>
+            <div class="item-sub">${trackCount}</div>
+          </div>
+          <div class="item-actions">
+            <button class="secondary">Open</button>
+          </div>
+        `;
+        div.querySelector(".item-main").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
+        div.querySelector("button").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
+        container.appendChild(div);
+      });
     }
 
     async function loadPlaylists() {
@@ -1490,6 +1580,12 @@
       const container = document.getElementById("list-container");
       container.innerHTML = "<div class='status'>Loading playlists...</div>";
 
+      if (!navigator.onLine && cachedPlaylists.length > 0) {
+        document.getElementById("section-title").textContent = "Playlists (Offline Cache)";
+        renderPlaylistItems(cachedPlaylists, container);
+        return;
+      }
+
       try {
         const profile = await spotifyFetch("/me");
         if (profile && profile.id) {
@@ -1500,8 +1596,6 @@
         }
 
         const playlists = await fetchUserPlaylists();
-        container.innerHTML = "";
-
         if (playlists.length === 0) {
           container.innerHTML = `
             <div class="status" style="line-height:1.5;">
@@ -1511,29 +1605,14 @@
           return;
         }
 
-        playlists.forEach((pl) => {
-          const trackObj = pl.items || pl.tracks;
-          const trackCount = (trackObj && typeof trackObj.total === "number")
-            ? `${trackObj.total} tracks`
-            : "Playlist";
-
-          const div = document.createElement("div");
-          div.className = "list-item";
-          div.innerHTML = `
-            <div class="item-main">
-              <div class="item-title">${escapeHtml(pl.name)}</div>
-              <div class="item-sub">${trackCount}</div>
-            </div>
-            <div class="item-actions">
-              <button class="secondary">Open</button>
-            </div>
-          `;
-          div.querySelector(".item-main").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
-          div.querySelector("button").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
-          container.appendChild(div);
-        });
+        renderPlaylistItems(playlists, container);
       } catch (err) {
-        container.innerHTML = "";
+        if (cachedPlaylists.length > 0) {
+          document.getElementById("section-title").textContent = "Playlists (Cached)";
+          renderPlaylistItems(cachedPlaylists, container);
+        } else {
+          container.innerHTML = "";
+        }
         showError("Could not load playlists: " + err.message);
       }
     }
@@ -2284,6 +2363,9 @@
     }
 
     // --- UI Event Wiring ---
+    registerPwaServiceWorker();
+    updateNetworkBanner();
+
     const seekSlider = document.getElementById("seek-slider");
     seekSlider.addEventListener("input", () => {
       isSeeking = true;
@@ -2389,7 +2471,9 @@
 
         setTimeout(() => {
           if (!deviceId) {
-            if (window.__sdkLoadFailed) {
+            if (!navigator.onLine) {
+              setStatus("Offline mode: Reconnect to stream Spotify audio");
+            } else if (window.__sdkLoadFailed) {
               setStatus("Step 1/3 failed: sdk.scdn.co blocked or unreachable");
               showError("Failed to load sdk.scdn.co. Verify sdk.scdn.co and scdn.co in Family Link and NextDNS.");
             } else if (!window.__sdkScriptLoaded) {

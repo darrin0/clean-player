@@ -548,9 +548,9 @@
     <div id="up-next-box" class="up-next-box">
       <div class="up-next-header">
         <div class="up-next-label">Next 3 Songs (Tap to Play)</div>
-        <button id="toggle-next3-btn" type="button" class="up-next-toggle-btn">Hide</button>
+        <button id="toggle-next3-btn" type="button" class="up-next-toggle-btn">Show</button>
       </div>
-      <div id="up-next-list" class="up-next-list">
+      <div id="up-next-list" class="up-next-list" style="display:none;">
         <div class="up-next-item">No upcoming tracks queued yet</div>
       </div>
     </div>
@@ -606,7 +606,7 @@
     let shuffleEnabled = false;
     let repeatMode = "off";
     let autoExtendEnabled = true;
-    let next3Collapsed = false;
+    let next3Collapsed = true;
     let isExtendingStation = false;
     let extendWave = 0;
     let isConnectingPlayer = false;
@@ -1110,7 +1110,7 @@
       let upcoming = [];
       let sourceQueue = [];
 
-      const candidates = [activeQueueTracks, currentPlaylistTracks, curatedStationTracks];
+      const candidates = [activeQueueTracks, curatedStationTracks, currentPlaylistTracks];
       for (const list of candidates) {
         if (!Array.isArray(list) || list.length === 0) continue;
         if (currentUri) {
@@ -1157,11 +1157,15 @@
         row.className = "up-next-item";
         row.textContent = `${idx + 1}. ${line}`;
         row.onclick = () => {
-          const baseList = sourceQueue.length > 0 ? sourceQueue : activeQueueTracks;
+          const isStationContext = curatedStationTracks.length > 0 &&
+            (sourceQueue === curatedStationTracks || curatedStationTracks.some((t) => t.uri === trk.uri));
+          const baseList = isStationContext
+            ? curatedStationTracks
+            : (sourceQueue.length > 0 ? sourceQueue : activeQueueTracks);
           if (baseList.length > 0 && trk.uri) {
             const targetIdx = baseList.findIndex((item) => (typeof item === "string" ? item : item.uri) === trk.uri);
             if (targetIdx >= 0) {
-              playTrackList(baseList, targetIdx);
+              playTrackList(baseList, targetIdx, { preserveStation: isStationContext });
               return;
             }
           }
@@ -1749,8 +1753,8 @@
             <button class="secondary play-btn">Play</button>
           </div>
         `;
-        div.querySelector(".item-main").onclick = () => playTrackList(curatedStationTracks, index);
-        div.querySelector(".play-btn").onclick = () => playTrackList(curatedStationTracks, index);
+        div.querySelector(".item-main").onclick = () => playTrackList(curatedStationTracks, index, { preserveStation: true });
+        div.querySelector(".play-btn").onclick = () => playTrackList(curatedStationTracks, index, { preserveStation: true });
         div.querySelector(".add-btn").onclick = (e) => {
           e.stopPropagation();
           openAddToPlaylistModal(track);
@@ -1875,7 +1879,7 @@
           setStatus(`Added ${newlyAdded.length} clean songs (${curatedStationTracks.length} total in station)`);
 
           if (appendAndPlayRemaining && activeDev) {
-            const currentUri = player ? (await player.getCurrentState())?.track_window?.current_track?.uri : null;
+            const currentUri = player ? (await player.getCurrentState())?.track_window?.current_track?.uri : (currentPlayingTrack && currentPlayingTrack.uri);
             const currentIdx = currentUri ? curatedStationTracks.findIndex((t) => t.uri === currentUri) : 0;
             const startPos = Math.max(0, currentIdx);
             const updatedTracks = curatedStationTracks.slice();
@@ -1940,7 +1944,7 @@
       }
     }
 
-    async function playTrackList(tracksOrUris, offsetIndex) {
+    async function playTrackList(tracksOrUris, offsetIndex, opts = {}) {
       clearError();
       const activeDev = getActiveTargetDeviceId();
       if (!activeDev) {
@@ -1953,6 +1957,9 @@
         );
         indexTracks(normalized);
         activeQueueTracks = normalized;
+        if (opts.preserveStation && curatedStationTracks.length > 0) {
+          curatedStationTracks = normalized.slice();
+        }
         const startIdx = offsetIndex || 0;
         const uris = normalized.map((t) => t.uri).filter(Boolean);
 
@@ -2055,6 +2062,7 @@
           document.getElementById("retry-audio-btn").style.display = "none";
           setStatus("Step 3/3: Ready to play");
           document.getElementById("player-bar").style.display = "flex";
+          applyNext3CollapseState();
           startSeekPolling();
         });
 
@@ -2192,7 +2200,7 @@
     });
     document.getElementById("play-station-btn").onclick = () => {
       if (curatedStationTracks.length) {
-        playTrackList(curatedStationTracks, 0);
+        playTrackList(curatedStationTracks, 0, { preserveStation: true });
       }
     };
     document.getElementById("more-station-btn").onclick = () => extendCuratedStation(false);

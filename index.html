@@ -182,7 +182,7 @@
       display: flex;
       flex-direction: column;
       padding: 14px;
-      padding-bottom: 355px;
+      padding-bottom: 365px;
       transition: background-color 0.18s ease, color 0.18s ease;
     }
     header {
@@ -669,7 +669,7 @@
 
   <div id="login-screen">
     <h2>Sign in to Spotify</h2>
-    <p>Plays your saved playlists, searched songs, podcasts, and curated stations with zero album art or video.</p>
+    <p>Plays your saved playlists, searched songs, clean podcasts, and curated stations with zero album art or video.</p>
     <div id="login-error" class="error-box" style="display:none; text-align:left;"></div>
     <button id="login-btn">Connect Spotify</button>
   </div>
@@ -717,24 +717,62 @@
     </div>
 
     <div id="podcasts-view" style="display:none;">
-      <form id="podcast-search-form" class="search-bar">
-        <input
-          id="podcast-search-input"
-          type="search"
-          placeholder="Search Spotify podcasts..."
-          autocomplete="off"
-          autocorrect="off"
-        />
-        <button type="submit">Search</button>
-      </form>
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
-        <h2 id="podcast-section-title" style="font-size:1.05rem;">Saved Podcasts</h2>
-        <div style="display:flex; gap:5px; flex-wrap:wrap;">
-          <button id="podcast-saved-btn" class="secondary">Saved Shows</button>
-          <button id="podcast-back-btn" class="secondary" style="display:none;">Back to Shows</button>
-        </div>
+      <div class="action-row" style="margin-bottom:8px;">
+        <button id="mode-rss-podcasts-btn" class="active-toggle">RSS Feeds (Speed + Strict Filter)</button>
+        <button id="mode-spotify-podcasts-btn" class="secondary">Spotify Podcasts</button>
       </div>
-      <div id="podcast-results"></div>
+
+      <div id="rss-podcast-panel">
+        <form id="rss-podcast-search-form" class="search-bar">
+          <input
+            id="rss-podcast-search-input"
+            type="search"
+            placeholder="Search clean RSS podcasts..."
+            autocomplete="off"
+            autocorrect="off"
+          />
+          <button type="submit">Search</button>
+        </form>
+        <form id="rss-feed-add-form" class="search-bar">
+          <input
+            id="rss-feed-url-input"
+            type="url"
+            placeholder="Or paste a clean RSS feed URL..."
+            autocomplete="off"
+            autocorrect="off"
+          />
+          <button type="submit" class="secondary">+ Feed</button>
+        </form>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+          <h2 id="rss-section-title" style="font-size:1.02rem;">Saved Clean RSS Feeds</h2>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button id="rss-saved-btn" class="secondary">Saved Feeds</button>
+            <button id="rss-back-btn" class="secondary" style="display:none;">Back to Shows</button>
+          </div>
+        </div>
+        <div id="rss-podcast-results"></div>
+      </div>
+
+      <div id="spotify-podcast-panel" style="display:none;">
+        <form id="podcast-search-form" class="search-bar">
+          <input
+            id="podcast-search-input"
+            type="search"
+            placeholder="Search Spotify podcasts..."
+            autocomplete="off"
+            autocorrect="off"
+          />
+          <button type="submit">Search</button>
+        </form>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+          <h2 id="podcast-section-title" style="font-size:1.05rem;">Saved Podcasts</h2>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button id="podcast-saved-btn" class="secondary">Saved Shows</button>
+            <button id="podcast-back-btn" class="secondary" style="display:none;">Back to Shows</button>
+          </div>
+        </div>
+        <div id="podcast-results"></div>
+      </div>
     </div>
 
     <div id="radio-view" style="display:none;">
@@ -872,6 +910,7 @@
       </div>
     </div>
     <div class="controls">
+      <button id="speed-btn" class="secondary" style="display:none;">Speed: 1.0x</button>
       <button id="lyric-mute-btn" class="active-toggle">Lyric Mute: On</button>
       <button id="auto-extend-btn" class="active-toggle">Auto-Mix: On</button>
       <button id="shuffle-btn" class="secondary">Shuffle: Off</button>
@@ -915,10 +954,13 @@
     const CACHED_PLAYLISTS_KEY = "clean_player_cached_playlists_v1";
     const SKIN_STORAGE_KEY = "clean_player_skin_v1";
     const LYRIC_MUTE_STORAGE_KEY = "clean_player_lyric_mute_v1";
+    const RSS_FEEDS_STORAGE_KEY = "clean_player_rss_feeds_v1";
+    const PODCAST_SPEED_STORAGE_KEY = "clean_player_podcast_speed_v1";
     const MAX_RECENT_TRACKS = 15;
     const LYRIC_LOOKAHEAD_MS = 1200;
     const LYRIC_TAIL_PAD_MS = 600;
-    const BLOCKED_LYRIC_WORDS = [
+    const PODCAST_SPEED_STEPS = [1.0, 1.25, 1.5, 1.75, 2.0];
+    const BLOCKED_WORDS = [
       "fuck", "fucking", "fucked", "fucker", "motherfucker",
       "shit", "shitty", "bullshit",
       "bitch", "bitches",
@@ -927,7 +969,17 @@
       "bastard", "bastards",
       "slut", "sluts", "whore", "whores",
       "dick", "dicks", "cock", "cocks", "pussy", "cunt", "twat",
-      "fag", "faggot", "retard", "retarded"
+      "fag", "faggot", "retard", "retarded",
+      "nsfw", "porn", "porno", "pornography", "xxx", "erotic", "erotica",
+      "hentai", "hookup", "onlyfans", "stripper", "escort", "brothel",
+      "gore", "splatter", "beheading", "cocaine", "heroin", "methamphetamine"
+    ];
+    const BLOCKED_PODCAST_PHRASES = [
+      "after dark", "uncensored", "explicit", "adult only", "18+",
+      "mature audiences", "hookup stories", "sex talk", "dirty jokes"
+    ];
+    const BLOCKED_PODCAST_CATEGORIES = [
+      "nsfw", "explicit", "adult", "sexuality", "erotica"
     ];
 
     let accessToken = null;
@@ -959,6 +1011,13 @@
     let currentPodcastShows = [];
     let currentPodcastEpisodes = [];
     let currentPodcastShowName = "";
+    let rssSubMode = "rss";
+    let savedRssFeeds = loadSavedRssFeedsFromStorage();
+    let currentRssShows = [];
+    let currentRssEpisodes = [];
+    let rssAudio = null;
+    let currentRssEpisodeObj = null;
+    let podcastPlaybackRate = loadPodcastSpeedFromStorage();
     let pendingDeletePlaylist = null;
     let pendingRenamePlaylist = null;
     let cachedPlaylists = loadCachedPlaylistsFromStorage();
@@ -978,6 +1037,563 @@
 
     function isEpisodeUri(uri) {
       return typeof uri === "string" && uri.startsWith("spotify:episode:");
+    }
+
+    function isRssEpisodeUri(uri) {
+      return typeof uri === "string" && uri.startsWith("rss:episode:");
+    }
+
+    function loadPodcastSpeedFromStorage() {
+      try {
+        const raw = Number(localStorage.getItem(PODCAST_SPEED_STORAGE_KEY));
+        return PODCAST_SPEED_STEPS.includes(raw) ? raw : 1.0;
+      } catch (e) {
+        return 1.0;
+      }
+    }
+
+    function savePodcastSpeedToStorage(rate) {
+      try {
+        localStorage.setItem(PODCAST_SPEED_STORAGE_KEY, String(rate));
+      } catch (e) {}
+    }
+
+    function updateSpeedButton() {
+      const btn = document.getElementById("speed-btn");
+      if (!btn) return;
+      btn.textContent = `Speed: ${podcastPlaybackRate.toFixed(2).replace(/\.00$/, ".0")}x`;
+      btn.className = podcastPlaybackRate > 1.0 ? "active-toggle" : "secondary";
+      btn.style.display = currentRssEpisodeObj ? "inline-block" : "none";
+    }
+
+    function applyRssAudioSpeed() {
+      if (rssAudio) {
+        rssAudio.playbackRate = podcastPlaybackRate;
+        rssAudio.defaultPlaybackRate = podcastPlaybackRate;
+      }
+    }
+
+    function cyclePodcastSpeed() {
+      const idx = PODCAST_SPEED_STEPS.indexOf(podcastPlaybackRate);
+      const nextRate = PODCAST_SPEED_STEPS[(idx + 1) % PODCAST_SPEED_STEPS.length];
+      podcastPlaybackRate = nextRate;
+      savePodcastSpeedToStorage(nextRate);
+      applyRssAudioSpeed();
+      updateSpeedButton();
+      setStatus(`Podcast playback speed set to ${nextRate.toFixed(2).replace(/\.00$/, ".0")}x`);
+    }
+
+    function loadSavedRssFeedsFromStorage() {
+      try {
+        const raw = localStorage.getItem(RSS_FEEDS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter((f) => f && f.feedUrl && f.name) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveRssFeedsToStorage(feeds) {
+      try {
+        localStorage.setItem(RSS_FEEDS_STORAGE_KEY, JSON.stringify((feeds || []).slice(0, 40)));
+      } catch (e) {}
+    }
+
+    function isExplicitFlagged(val) {
+      if (val === true) return true;
+      const s = String(val || "").toLowerCase().trim();
+      return s === "true" || s === "yes" || s === "explicit";
+    }
+
+    function containsInappropriateText(text) {
+      if (!text) return false;
+      const lower = String(text).toLowerCase();
+      if (BLOCKED_PODCAST_PHRASES.some((phrase) => lower.includes(phrase))) {
+        return true;
+      }
+      const tokens = lower
+        .replace(/[^a-z0-9']+/g, " ")
+        .split(/\s+/)
+        .filter(Boolean);
+      return tokens.some((tok) => BLOCKED_WORDS.includes(tok.replace(/^'+|'+$/g, "")));
+    }
+
+    function isSafePodcastMetadata({ explicit = false, title = "", author = "", description = "", categories = [] }) {
+      if (isExplicitFlagged(explicit)) return false;
+      if (containsInappropriateText(title) || containsInappropriateText(author) || containsInappropriateText(description)) {
+        return false;
+      }
+      const catList = Array.isArray(categories) ? categories : [categories];
+      const badCat = catList.some((c) => {
+        const cl = String(c || "").toLowerCase();
+        return BLOCKED_PODCAST_CATEGORIES.some((bc) => cl.includes(bc)) || containsInappropriateText(cl);
+      });
+      return !badCat;
+    }
+
+    async function fetchTextWithCorsFallback(url) {
+      try {
+        const direct = await fetch(url);
+        if (direct.ok) {
+          return await direct.text();
+        }
+      } catch (e) {}
+
+      const proxies = [
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+        `https://corsproxy.io/?${encodeURIComponent(url)}`,
+      ];
+      for (const proxyUrl of proxies) {
+        try {
+          const res = await fetch(proxyUrl);
+          if (res.ok) {
+            return await res.text();
+          }
+        } catch (e) {}
+      }
+      throw new Error("Could not fetch RSS feed (blocked by CORS or network).");
+    }
+
+    function parseRssFeedXml(xmlText, feedUrl) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(xmlText, "application/xml");
+      if (doc.querySelector("parsererror")) {
+        throw new Error("Invalid RSS XML format.");
+      }
+
+      const channel = doc.querySelector("channel");
+      if (!channel) {
+        throw new Error("RSS channel not found.");
+      }
+
+      const showTitle = (channel.querySelector(":scope > title")?.textContent || "RSS Podcast").trim();
+      const author = (
+        channel.querySelector(":scope > author")?.textContent ||
+        channel.getElementsByTagName("itunes:author")[0]?.textContent ||
+        ""
+      ).trim();
+      const summary = (
+        channel.querySelector(":scope > description")?.textContent ||
+        channel.getElementsByTagName("itunes:summary")[0]?.textContent ||
+        ""
+      ).trim();
+      const feedExplicit =
+        channel.getElementsByTagName("itunes:explicit")[0]?.textContent ||
+        channel.getElementsByTagName("googleplay:explicit")[0]?.textContent ||
+        "false";
+      const categories = Array.from(channel.getElementsByTagName("itunes:category")).map(
+        (el) => el.getAttribute("text") || el.textContent || ""
+      );
+
+      if (!isSafePodcastMetadata({
+        explicit: feedExplicit,
+        title: showTitle,
+        author,
+        description: summary,
+        categories,
+      })) {
+        throw new Error("Feed blocked by Clean Play's inappropriate content filter.");
+      }
+
+      const items = Array.from(channel.querySelectorAll(":scope > item"));
+      let skippedCount = 0;
+      const cleanEpisodes = [];
+
+      items.forEach((item, idx) => {
+        const enclosure = item.querySelector("enclosure");
+        const audioUrl = enclosure?.getAttribute("url") || "";
+        if (!audioUrl) return;
+
+        const epTitle = (item.querySelector("title")?.textContent || `Episode ${idx + 1}`).trim();
+        const epDesc = (
+          item.querySelector("description")?.textContent ||
+          item.getElementsByTagName("itunes:summary")[0]?.textContent ||
+          ""
+        ).trim();
+        const epExplicit =
+          item.getElementsByTagName("itunes:explicit")[0]?.textContent ||
+          item.getElementsByTagName("googleplay:explicit")[0]?.textContent ||
+          "false";
+        const pubDate = (item.querySelector("pubDate")?.textContent || "—").trim();
+        const durRaw = (item.getElementsByTagName("itunes:duration")[0]?.textContent || "").trim();
+
+        let durationMs = 0;
+        if (/^\d+$/.test(durRaw)) {
+          durationMs = Number(durRaw) * 1000;
+        } else if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(durRaw)) {
+          const parts = durRaw.split(":").map(Number);
+          const secs = parts.length === 3
+            ? parts[0] * 3600 + parts[1] * 60 + parts[2]
+            : parts[0] * 60 + parts[1];
+          durationMs = secs * 1000;
+        }
+
+        if (!isSafePodcastMetadata({
+          explicit: epExplicit,
+          title: epTitle,
+          author: showTitle,
+          description: epDesc,
+          categories,
+        })) {
+          skippedCount += 1;
+          return;
+        }
+
+        const safeId = `rss:episode:${btoa(unescape(encodeURIComponent(audioUrl))).slice(0, 40)}_${idx}`;
+        cleanEpisodes.push({
+          uri: safeId,
+          audioUrl,
+          feedUrl,
+          name: epTitle,
+          artists: [{ name: showTitle }],
+          album: {
+            name: showTitle,
+            release_date: pubDate,
+          },
+          duration_ms: durationMs,
+          explicit: false,
+        });
+      });
+
+      return {
+        show: {
+          id: feedUrl,
+          name: showTitle,
+          publisher: author || "RSS Feed",
+          feedUrl,
+          total_episodes: cleanEpisodes.length,
+          explicit: false,
+        },
+        episodes: cleanEpisodes,
+        skippedCount,
+      };
+    }
+
+    function ensureRssAudioElement() {
+      if (rssAudio) return rssAudio;
+      rssAudio = new Audio();
+      rssAudio.preload = "metadata";
+
+      rssAudio.addEventListener("loadedmetadata", () => {
+        if (!currentRssEpisodeObj) return;
+        currentDurationMs = Number.isFinite(rssAudio.duration) && rssAudio.duration > 0
+          ? rssAudio.duration * 1000
+          : (currentRssEpisodeObj.duration_ms || 0);
+        currentPositionMs = (rssAudio.currentTime || 0) * 1000;
+        updateSeekDisplay(currentPositionMs, currentDurationMs);
+        applyRssAudioSpeed();
+      });
+
+      rssAudio.addEventListener("timeupdate", () => {
+        if (!currentRssEpisodeObj || isSeeking) return;
+        currentPositionMs = (rssAudio.currentTime || 0) * 1000;
+        if (Number.isFinite(rssAudio.duration) && rssAudio.duration > 0) {
+          currentDurationMs = rssAudio.duration * 1000;
+        }
+        updateSeekDisplay(currentPositionMs, currentDurationMs);
+      });
+
+      rssAudio.addEventListener("play", () => {
+        if (!currentRssEpisodeObj) return;
+        isPaused = false;
+        applyRssAudioSpeed();
+        document.getElementById("play-pause-btn").textContent = "Pause";
+      });
+
+      rssAudio.addEventListener("pause", () => {
+        if (!currentRssEpisodeObj) return;
+        isPaused = true;
+        document.getElementById("play-pause-btn").textContent = "Play";
+      });
+
+      rssAudio.addEventListener("ended", () => {
+        if (!currentRssEpisodeObj) return;
+        isPaused = true;
+        document.getElementById("play-pause-btn").textContent = "Play";
+        playNextRssEpisode();
+      });
+
+      rssAudio.addEventListener("error", () => {
+        if (!currentRssEpisodeObj) return;
+        showError("Could not stream RSS audio episode.");
+      });
+
+      return rssAudio;
+    }
+
+    async function stopRssPlaybackIfActive() {
+      if (rssAudio) {
+        try {
+          rssAudio.pause();
+          rssAudio.removeAttribute("src");
+          rssAudio.load();
+        } catch (e) {}
+      }
+      currentRssEpisodeObj = null;
+      updateSpeedButton();
+    }
+
+    async function playRssEpisode(episode, index = -1) {
+      clearError();
+      if (!episode || !episode.audioUrl) return;
+      if (!isSafePodcastMetadata({
+        explicit: episode.explicit,
+        title: episode.name,
+        author: episode.artists?.[0]?.name || "",
+      })) {
+        showError("Blocked episode by Clean Play safety filter.");
+        return;
+      }
+
+      if (player) {
+        try { await player.pause(); } catch (e) {}
+      }
+
+      const audio = ensureRssAudioElement();
+      currentRssEpisodeObj = episode;
+      currentPlayingTrack = episode;
+      indexTracks([episode]);
+      recordRecentlyPlayed(episode);
+
+      if (index >= 0 && currentRssEpisodes.length > 0) {
+        activeQueueTracks = currentRssEpisodes.slice();
+        activeQueueIndex = index;
+      }
+
+      document.getElementById("player-bar").style.display = "flex";
+      document.getElementById("track-name").textContent = episode.name;
+      document.getElementById("track-artist").textContent =
+        `${episode.artists?.[0]?.name || "RSS Podcast"} • ${podcastPlaybackRate}x`;
+      currentPositionMs = 0;
+      currentDurationMs = episode.duration_ms || 0;
+      updateSeekDisplay(0, currentDurationMs);
+      updateSpeedButton();
+      renderNextThreeSongs({ track_window: { current_track: episode } });
+
+      try {
+        audio.src = episode.audioUrl;
+        applyRssAudioSpeed();
+        await audio.play();
+        isPaused = false;
+        document.getElementById("play-pause-btn").textContent = "Pause";
+        setStatus(`Playing RSS podcast at ${podcastPlaybackRate}x`);
+      } catch (err) {
+        showError("RSS episode playback failed: " + err.message);
+      }
+    }
+
+    function playNextRssEpisode() {
+      if (!currentRssEpisodeObj || !activeQueueTracks.length) return;
+      const idx = resolveQueueIndex(activeQueueTracks, currentRssEpisodeObj.uri, activeQueueIndex);
+      if (idx >= 0 && idx + 1 < activeQueueTracks.length) {
+        const nextEp = activeQueueTracks[idx + 1];
+        if (isRssEpisodeUri(nextEp.uri)) {
+          playRssEpisode(nextEp, idx + 1);
+        }
+      }
+    }
+
+    function playPrevRssEpisode() {
+      if (!currentRssEpisodeObj || !activeQueueTracks.length) return;
+      const idx = resolveQueueIndex(activeQueueTracks, currentRssEpisodeObj.uri, activeQueueIndex);
+      if (idx > 0) {
+        const prevEp = activeQueueTracks[idx - 1];
+        if (isRssEpisodeUri(prevEp.uri)) {
+          playRssEpisode(prevEp, idx - 1);
+        }
+      }
+    }
+
+    function saveRssFeedToCache(showObj) {
+      if (!showObj || !showObj.feedUrl) return;
+      if (!isSafePodcastMetadata({
+        explicit: showObj.explicit,
+        title: showObj.name,
+        author: showObj.publisher,
+      })) return;
+      const entry = {
+        id: showObj.feedUrl,
+        name: showObj.name || "RSS Podcast",
+        publisher: showObj.publisher || "RSS Feed",
+        feedUrl: showObj.feedUrl,
+        explicit: false,
+      };
+      savedRssFeeds = [
+        entry,
+        ...savedRssFeeds.filter((f) => f.feedUrl !== entry.feedUrl),
+      ].slice(0, 40);
+      saveRssFeedsToStorage(savedRssFeeds);
+    }
+
+    function renderRssShowsList(shows, container) {
+      container.innerHTML = "";
+      if (!shows || shows.length === 0) {
+        container.innerHTML = "<div class='status'>No clean RSS podcasts found. Search above or add an RSS feed URL.</div>";
+        return;
+      }
+      shows.forEach((show) => {
+        const div = document.createElement("div");
+        div.className = "list-item";
+        div.innerHTML = `
+          <div class="item-main">
+            <div class="item-title">${escapeHtml(show.name)}</div>
+            <div class="item-sub">${escapeHtml(show.publisher || "RSS Feed")}</div>
+          </div>
+          <div class="item-actions">
+            <button class="secondary open-rss-btn">Episodes</button>
+          </div>
+        `;
+        div.querySelector(".item-main").onclick = () => openRssFeedEpisodes(show.feedUrl, show.name, show.publisher);
+        div.querySelector(".open-rss-btn").onclick = () => openRssFeedEpisodes(show.feedUrl, show.name, show.publisher);
+        container.appendChild(div);
+      });
+    }
+
+    function loadSavedRssFeedsView() {
+      clearError();
+      document.getElementById("rss-section-title").textContent = "Saved Clean RSS Feeds";
+      document.getElementById("rss-back-btn").style.display = "none";
+      currentRssShows = savedRssFeeds.slice();
+      renderRssShowsList(currentRssShows, document.getElementById("rss-podcast-results"));
+    }
+
+    async function searchCleanRssPodcasts(query) {
+      clearError();
+      const trimmed = (query || "").trim();
+      const container = document.getElementById("rss-podcast-results");
+      if (!trimmed) {
+        loadSavedRssFeedsView();
+        return;
+      }
+
+      document.getElementById("rss-section-title").textContent = `Clean RSS: "${trimmed}"`;
+      document.getElementById("rss-back-btn").style.display = "inline-block";
+      container.innerHTML = "<div class='status'>Searching clean podcasts...</div>";
+
+      try {
+        const url = `https://itunes.apple.com/search?media=podcast&entity=podcast&explicit=No&term=${encodeURIComponent(trimmed)}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const results = (data && data.results) || [];
+
+        let filteredOut = 0;
+        const cleanShows = [];
+        results.forEach((item) => {
+          const feedUrl = item.feedUrl;
+          const name = item.collectionName || item.trackName || "";
+          const publisher = item.artistName || "";
+          const genres = item.genres || [];
+          const advisories = [item.collectionExplicitness, item.trackExplicitness, item.contentAdvisoryRating].join(" ");
+
+          if (!feedUrl || !isSafePodcastMetadata({
+            explicit: item.collectionExplicitness === "explicit" || item.trackExplicitness === "explicit",
+            title: name,
+            author: publisher,
+            description: advisories,
+            categories: genres,
+          })) {
+            filteredOut += 1;
+            return;
+          }
+          cleanShows.push({
+            id: feedUrl,
+            name,
+            publisher,
+            feedUrl,
+            explicit: false,
+          });
+        });
+
+        currentRssShows = cleanShows;
+        renderRssShowsList(cleanShows, container);
+        if (filteredOut > 0) {
+          const note = document.createElement("div");
+          note.className = "status";
+          note.style.marginTop = "6px";
+          note.textContent = `${filteredOut} restricted/explicit show${filteredOut === 1 ? "" : "s"} blocked`;
+          container.appendChild(note);
+        }
+      } catch (err) {
+        container.innerHTML = "";
+        showError("Clean RSS search failed: " + err.message);
+      }
+    }
+
+    async function openRssFeedEpisodes(feedUrl, fallbackName = "RSS Podcast", fallbackPublisher = "RSS Feed") {
+      clearError();
+      document.getElementById("rss-section-title").textContent = fallbackName;
+      document.getElementById("rss-back-btn").style.display = "inline-block";
+      const container = document.getElementById("rss-podcast-results");
+      container.innerHTML = "<div class='status'>Loading clean RSS episodes...</div>";
+
+      try {
+        const xmlText = await fetchTextWithCorsFallback(feedUrl);
+        const parsed = parseRssFeedXml(xmlText, feedUrl);
+        saveRssFeedToCache(parsed.show);
+
+        currentRssEpisodes = parsed.episodes;
+        indexTracks(parsed.episodes);
+        document.getElementById("rss-section-title").textContent = parsed.show.name;
+        container.innerHTML = "";
+
+        if (parsed.skippedCount > 0) {
+          const note = document.createElement("div");
+          note.className = "status";
+          note.style.marginBottom = "8px";
+          note.textContent = `${parsed.skippedCount} restricted episode${parsed.skippedCount === 1 ? "" : "s"} filtered out`;
+          container.appendChild(note);
+        }
+
+        if (parsed.episodes.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "status";
+          empty.textContent = "No clean audio episodes found in this RSS feed.";
+          container.appendChild(empty);
+          return;
+        }
+
+        parsed.episodes.forEach((ep, index) => {
+          const durLabel = ep.duration_ms > 0 ? formatDuration(ep.duration_ms) : "RSS Audio";
+          const div = document.createElement("div");
+          div.className = "list-item";
+          div.innerHTML = `
+            <div class="item-main">
+              <div class="item-title">${escapeHtml(ep.name)}</div>
+              <div class="item-sub">${escapeHtml(durLabel)}</div>
+            </div>
+            <div class="item-actions">
+              <button class="secondary play-rss-btn">Play</button>
+            </div>
+          `;
+          div.querySelector(".item-main").onclick = () => playRssEpisode(ep, index);
+          div.querySelector(".play-rss-btn").onclick = () => playRssEpisode(ep, index);
+          container.appendChild(div);
+        });
+      } catch (err) {
+        container.innerHTML = "";
+        showError("Could not load RSS feed: " + err.message);
+      }
+    }
+
+    function setPodcastSubMode(mode) {
+      rssSubMode = mode === "spotify" ? "spotify" : "rss";
+      document.getElementById("mode-rss-podcasts-btn").className =
+        rssSubMode === "rss" ? "active-toggle" : "secondary";
+      document.getElementById("mode-spotify-podcasts-btn").className =
+        rssSubMode === "spotify" ? "active-toggle" : "secondary";
+      document.getElementById("rss-podcast-panel").style.display =
+        rssSubMode === "rss" ? "block" : "none";
+      document.getElementById("spotify-podcast-panel").style.display =
+        rssSubMode === "spotify" ? "block" : "none";
+
+      if (rssSubMode === "rss") {
+        if (!currentRssShows.length && !currentRssEpisodes.length) {
+          loadSavedRssFeedsView();
+        }
+      } else if (!currentPodcastShows.length && !currentPodcastEpisodes.length) {
+        loadSavedPodcasts();
+      }
     }
 
     function loadLyricMuteSettingFromStorage() {
@@ -1011,7 +1627,7 @@
         .replace(/[^a-z0-9']+/g, " ")
         .split(/\s+/)
         .filter(Boolean);
-      return tokens.some((tok) => BLOCKED_LYRIC_WORDS.includes(tok.replace(/^'+|'+$/g, "")));
+      return tokens.some((tok) => BLOCKED_WORDS.includes(tok.replace(/^'+|'+$/g, "")));
     }
 
     function parseLrcLines(lrcText) {
@@ -1054,8 +1670,7 @@
       currentSyncedTrackUri = track.uri;
       syncedLyricLines = [];
 
-      // Skip lyric lookup on podcast episodes
-      if (isEpisodeUri(track.uri)) return;
+      if (isEpisodeUri(track.uri) || isRssEpisodeUri(track.uri)) return;
 
       const full = trackLookupByUri.get(track.uri) || track;
       const title = full.name || track.name || "";
@@ -1089,7 +1704,7 @@
     }
 
     async function evaluateSyncedLyricAutoMute(posMs) {
-      if (!player || isMuted) return;
+      if (!player || isMuted || currentRssEpisodeObj) return;
       if (!lyricMuteEnabled || syncedLyricLines.length === 0) {
         if (lyricAutoMutedActive) {
           lyricAutoMutedActive = false;
@@ -1272,6 +1887,8 @@
       const full = trackLookupByUri.get(track.uri) || track;
       const snapshot = {
         uri: full.uri,
+        audioUrl: full.audioUrl,
+        feedUrl: full.feedUrl,
         name: full.name || "Untitled Track",
         artists: (full.artists || []).map((a) => ({ name: a.name })),
         album: full.album ? {
@@ -1293,6 +1910,16 @@
       }
     }
 
+    function playItemFromList(list, index) {
+      const target = list && list[index];
+      if (!target) return;
+      if (isRssEpisodeUri(target.uri)) {
+        playRssEpisode(target, index);
+      } else {
+        playTrackList(list, index);
+      }
+    }
+
     function renderRecentTracks() {
       const container = document.getElementById("recent-results");
       if (!recentlyPlayedTracks.length) {
@@ -1304,7 +1931,7 @@
       recentlyPlayedTracks.forEach((track, index) => {
         const artists = (track.artists || []).map((a) => a.name).join(", ");
         const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
-        const isEp = isEpisodeUri(track.uri);
+        const isEp = isEpisodeUri(track.uri) || isRssEpisodeUri(track.uri);
         const div = document.createElement("div");
         div.className = "list-item";
         div.innerHTML = `
@@ -1317,8 +1944,8 @@
             <button class="secondary play-btn">Play</button>
           </div>
         `;
-        div.querySelector(".item-main").onclick = () => playTrackList(recentlyPlayedTracks, index);
-        div.querySelector(".play-btn").onclick = () => playTrackList(recentlyPlayedTracks, index);
+        div.querySelector(".item-main").onclick = () => playItemFromList(recentlyPlayedTracks, index);
+        div.querySelector(".play-btn").onclick = () => playItemFromList(recentlyPlayedTracks, index);
         const radioBtn = div.querySelector(".radio-btn");
         if (radioBtn) {
           radioBtn.onclick = (e) => {
@@ -1381,6 +2008,7 @@
     function startSeekPolling() {
       if (seekPollInterval) clearInterval(seekPollInterval);
       seekPollInterval = setInterval(async () => {
+        if (currentRssEpisodeObj) return;
         if (!player || isPaused || isSeeking) return;
         try {
           const st = await player.getCurrentState();
@@ -1400,6 +2028,14 @@
       const clamped = Math.min(Math.max(0, Number(targetMs) || 0), Math.max(0, currentDurationMs));
       currentPositionMs = clamped;
       updateSeekDisplay(currentPositionMs, currentDurationMs);
+
+      if (currentRssEpisodeObj && rssAudio) {
+        try {
+          rssAudio.currentTime = clamped / 1000;
+        } catch (e) {}
+        return;
+      }
+
       await evaluateSyncedLyricAutoMute(currentPositionMs);
       if (player && deviceId) {
         try {
@@ -1422,6 +2058,12 @@
     }
 
     async function stepSeekBySeconds(deltaSec) {
+      if (currentRssEpisodeObj && rssAudio) {
+        const nextSec = Math.max(0, (rssAudio.currentTime || 0) + deltaSec);
+        await commitSeekPosition(nextSec * 1000);
+        return;
+      }
+
       if (!player && !getActiveTargetDeviceId()) return;
       let basePos = currentPositionMs;
       if (player) {
@@ -1642,7 +2284,12 @@
         const items = (data && data.items) || [];
         currentPodcastShows = items
           .map((entry) => entry.show || entry)
-          .filter((show) => show && show.id && show.explicit !== true);
+          .filter((show) => show && show.id && isSafePodcastMetadata({
+            explicit: show.explicit,
+            title: show.name,
+            author: show.publisher,
+            description: show.description,
+          }));
         renderPodcastShows(currentPodcastShows, container);
       } catch (err) {
         container.innerHTML = "";
@@ -1666,7 +2313,12 @@
       try {
         const data = await spotifyFetch(`/search?q=${encodeURIComponent(trimmed)}&type=show`);
         const rawShows = (data && data.shows && data.shows.items) || [];
-        const cleanShows = rawShows.filter((show) => show && show.id && show.explicit !== true);
+        const cleanShows = rawShows.filter((show) => show && show.id && isSafePodcastMetadata({
+          explicit: show.explicit,
+          title: show.name,
+          author: show.publisher,
+          description: show.description,
+        }));
         const hiddenCount = rawShows.length - cleanShows.length;
         currentPodcastShows = cleanShows;
         renderPodcastShows(cleanShows, container);
@@ -1674,7 +2326,7 @@
           const note = document.createElement("div");
           note.className = "status";
           note.style.marginTop = "6px";
-          note.textContent = `${hiddenCount} explicit show${hiddenCount === 1 ? "" : "s"} hidden`;
+          note.textContent = `${hiddenCount} restricted/explicit show${hiddenCount === 1 ? "" : "s"} hidden`;
           container.appendChild(note);
         }
       } catch (err) {
@@ -1694,7 +2346,12 @@
       try {
         const data = await spotifyFetch(`/shows/${encodeURIComponent(showId)}/episodes?limit=50`);
         const rawEpisodes = (data && data.items) || [];
-        const cleanEpisodes = rawEpisodes.filter((ep) => ep && ep.uri && ep.explicit !== true);
+        const cleanEpisodes = rawEpisodes.filter((ep) => ep && ep.uri && isSafePodcastMetadata({
+          explicit: ep.explicit,
+          title: ep.name,
+          author: showName || publisherName,
+          description: ep.description,
+        }));
         const hiddenCount = rawEpisodes.length - cleanEpisodes.length;
 
         const normalizedEpisodes = cleanEpisodes.map((ep) => ({
@@ -1717,7 +2374,7 @@
           const note = document.createElement("div");
           note.className = "status";
           note.style.marginBottom = "8px";
-          note.textContent = `Showing ${normalizedEpisodes.length} clean episodes (${hiddenCount} explicit hidden)`;
+          note.textContent = `Showing ${normalizedEpisodes.length} clean episodes (${hiddenCount} restricted/explicit hidden)`;
           container.appendChild(note);
         }
 
@@ -1896,7 +2553,7 @@
       }
 
       if (upcoming.length === 0) {
-        const fallbackPools = [curatedStationTracks, currentPlaylistTracks, currentPodcastEpisodes];
+        const fallbackPools = [curatedStationTracks, currentPlaylistTracks, currentRssEpisodes, currentPodcastEpisodes];
         for (const list of fallbackPools) {
           if (!Array.isArray(list) || list.length === 0) continue;
           const idx = resolveQueueIndex(list, currentUri, -1);
@@ -1953,7 +2610,11 @@
               ? trk.queueIndex
               : baseList.findIndex((item) => (typeof item === "string" ? item : item.uri) === trk.uri);
             if (targetIdx >= 0) {
-              playTrackList(baseList, targetIdx, { preserveStation: isStationContext });
+              if (isRssEpisodeUri(trk.uri)) {
+                playRssEpisode(baseList[targetIdx], targetIdx);
+              } else {
+                playTrackList(baseList, targetIdx, { preserveStation: isStationContext });
+              }
               return;
             }
           }
@@ -2026,7 +2687,7 @@
     function openSongDetails(track) {
       if (!track) return;
       const full = trackLookupByUri.get(track.uri) || track;
-      const isEp = isEpisodeUri(full.uri);
+      const isEp = isEpisodeUri(full.uri) || isRssEpisodeUri(full.uri);
       const artists = (full.artists || []).map((a) => a.name).join(", ") || "—";
       const albumName = full.album?.name || "—";
       const releaseDate = full.album?.release_date || "—";
@@ -2040,8 +2701,9 @@
         [isEp ? "Podcast" : "Album", albumName],
         ["Release Date", releaseDate],
         ["Duration", duration],
+        ...(isRssEpisodeUri(full.uri) ? [["Speed", `${podcastPlaybackRate}x`]] : []),
         ["Content Rating", explicitLabel],
-        ["Spotify URI", uriLabel],
+        ["URI", uriLabel],
       ];
 
       document.getElementById("details-body").innerHTML = rows
@@ -2213,6 +2875,12 @@
     }
 
     async function toggleMute() {
+      if (currentRssEpisodeObj && rssAudio) {
+        isMuted = !isMuted;
+        rssAudio.muted = isMuted;
+        updateMuteButton();
+        return;
+      }
       if (!player) return;
       try {
         isMuted = !isMuted;
@@ -2221,6 +2889,21 @@
         updateMuteButton();
       } catch (err) {
         showError("Could not change volume: " + err.message);
+      }
+    }
+
+    async function togglePlayPause() {
+      if (currentRssEpisodeObj && rssAudio) {
+        if (rssAudio.paused) {
+          applyRssAudioSpeed();
+          await rssAudio.play();
+        } else {
+          rssAudio.pause();
+        }
+        return;
+      }
+      if (player) {
+        player.togglePlay();
       }
     }
 
@@ -2573,6 +3256,7 @@
 
     async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffle) {
       clearError();
+      await stopRssPlaybackIfActive();
       const activeDev = getActiveTargetDeviceId();
       if (!activeDev) {
         showError("Audio player is not ready yet. Check the status line above or tap Retry Audio.");
@@ -2965,6 +3649,7 @@
 
     async function playTrackList(tracksOrUris, offsetIndex, opts = {}) {
       clearError();
+      await stopRssPlaybackIfActive();
       const activeDev = getActiveTargetDeviceId();
       if (!activeDev) {
         showError("Audio player is not ready yet. Check the status line above or tap Retry Audio.");
@@ -3035,9 +3720,7 @@
       if (tabName === "search") {
         document.getElementById("search-input").focus();
       } else if (tabName === "podcasts") {
-        if (!currentPodcastShows.length && !currentPodcastEpisodes.length) {
-          loadSavedPodcasts();
-        }
+        setPodcastSubMode(rssSubMode);
       } else if (tabName === "radio") {
         document.getElementById("radio-input").focus();
       } else if (tabName === "recent") {
@@ -3107,7 +3790,7 @@
         });
 
         player.addListener("player_state_changed", (state) => {
-          if (!state) return;
+          if (!state || currentRssEpisodeObj) return;
           isPaused = state.paused;
           shuffleEnabled = Boolean(state.shuffle);
           if (state.repeat_mode === 0) repeatMode = "off";
@@ -3177,6 +3860,7 @@
     // --- UI Event Wiring ---
     initSavedSkin();
     updateLyricMuteButton();
+    updateSpeedButton();
     registerPwaServiceWorker();
     updateNetworkBanner();
 
@@ -3197,6 +3881,7 @@
     });
     document.getElementById("seek-back-10-btn").onclick = () => stepSeekBySeconds(-10);
     document.getElementById("seek-fwd-10-btn").onclick = () => stepSeekBySeconds(10);
+    document.getElementById("speed-btn").onclick = cyclePodcastSpeed;
     document.getElementById("lyric-mute-btn").onclick = toggleLyricMute;
     document.getElementById("toggle-next3-btn").onclick = toggleNext3Box;
     document.getElementById("now-details-btn").onclick = () => {
@@ -3218,6 +3903,21 @@
     document.getElementById("new-playlist-btn").onclick = createNewPlaylist;
     document.getElementById("back-btn").onclick = loadPlaylists;
     document.getElementById("refresh-btn").onclick = loadPlaylists;
+    document.getElementById("mode-rss-podcasts-btn").onclick = () => setPodcastSubMode("rss");
+    document.getElementById("mode-spotify-podcasts-btn").onclick = () => setPodcastSubMode("spotify");
+    document.getElementById("rss-podcast-search-form").onsubmit = (e) => {
+      e.preventDefault();
+      searchCleanRssPodcasts(document.getElementById("rss-podcast-search-input").value);
+    };
+    document.getElementById("rss-feed-add-form").onsubmit = (e) => {
+      e.preventDefault();
+      const rawUrl = (document.getElementById("rss-feed-url-input").value || "").trim();
+      if (rawUrl) {
+        openRssFeedEpisodes(rawUrl, "Custom RSS Feed");
+      }
+    };
+    document.getElementById("rss-saved-btn").onclick = loadSavedRssFeedsView;
+    document.getElementById("rss-back-btn").onclick = loadSavedRssFeedsView;
     document.getElementById("podcast-search-form").onsubmit = (e) => {
       e.preventDefault();
       searchPodcastShows(document.getElementById("podcast-search-input").value);
@@ -3283,9 +3983,15 @@
       localStorage.clear();
       window.location.href = REDIRECT_URI;
     };
-    document.getElementById("play-pause-btn").onclick = () => player && player.togglePlay();
-    document.getElementById("prev-btn").onclick = () => player && player.previousTrack();
-    document.getElementById("next-btn").onclick = () => player && player.nextTrack();
+    document.getElementById("play-pause-btn").onclick = togglePlayPause;
+    document.getElementById("prev-btn").onclick = () => {
+      if (currentRssEpisodeObj) playPrevRssEpisode();
+      else if (player) player.previousTrack();
+    };
+    document.getElementById("next-btn").onclick = () => {
+      if (currentRssEpisodeObj) playNextRssEpisode();
+      else if (player) player.nextTrack();
+    };
 
     // --- Boot ---
     (async function init() {

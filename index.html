@@ -1638,7 +1638,7 @@
       container.innerHTML = "<div class='status'>Loading saved podcasts...</div>";
 
       try {
-        const data = await spotifyFetch("/me/shows?limit=50");
+        const data = await spotifyFetch("/me/shows");
         const items = (data && data.items) || [];
         currentPodcastShows = items
           .map((entry) => entry.show || entry)
@@ -1664,7 +1664,7 @@
       container.innerHTML = "<div class='status'>Searching podcasts...</div>";
 
       try {
-        const data = await spotifyFetch(`/search?q=${encodeURIComponent(trimmed)}&type=show&limit=25`);
+        const data = await spotifyFetch(`/search?q=${encodeURIComponent(trimmed)}&type=show`);
         const rawShows = (data && data.shows && data.shows.items) || [];
         const cleanShows = rawShows.filter((show) => show && show.id && show.explicit !== true);
         const hiddenCount = rawShows.length - cleanShows.length;

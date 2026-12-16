@@ -192,29 +192,42 @@
       padding-bottom: 10px;
       border-bottom: 1px solid var(--border);
       margin-bottom: 10px;
-      gap: 8px;
-      flex-wrap: wrap;
+      gap: 6px;
+      flex-wrap: nowrap;
     }
-    h1 { font-size: 1.15rem; font-weight: 700; }
+    h1 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
     .header-actions {
       display: flex;
-      gap: 6px;
+      gap: 5px;
       align-items: center;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
     }
     .skin-select {
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 6px 10px;
-      font-size: 0.78rem;
+      padding: 5px 8px;
+      font-size: 0.72rem;
       font-weight: 600;
       cursor: pointer;
       outline: none;
+      flex-shrink: 0;
     }
     .skin-select:focus {
       border-color: var(--accent);
+    }
+    header .header-actions button.secondary {
+      padding: 6px 9px;
+      font-size: 0.74rem;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     button {
       background: var(--accent);

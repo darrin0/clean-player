@@ -1125,23 +1125,47 @@
       try {
         const direct = await fetch(url);
         if (direct.ok) {
-          return await direct.text();
+          const txt = await direct.text();
+          if (txt && txt.trim()) return txt;
         }
       } catch (e) {}
 
       const proxies = [
-        `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-        `https://corsproxy.io/?${encodeURIComponent(url)}`,
+        {
+          reqUrl: `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+          parse: async (r) => await r.text(),
+        },
+        {
+          reqUrl: `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`,
+          parse: async (r) => {
+            const j = await r.json();
+            return j && typeof j.contents === "string" ? j.contents : "";
+          },
+        },
+        {
+          reqUrl: `https://corsproxy.io/?${encodeURIComponent(url)}`,
+          parse: async (r) => await r.text(),
+        },
+        {
+          reqUrl: `https://cors.eu.org/${url}`,
+          parse: async (r) => await r.text(),
+        },
       ];
-      for (const proxyUrl of proxies) {
+
+      for (const p of proxies) {
         try {
-          const res = await fetch(proxyUrl);
-          if (res.ok) {
-            return await res.text();
+          const res = await fetch(p.reqUrl);
+          if (!res.ok) continue;
+          const body = await p.parse(res);
+          if (body && body.trim() && (body.includes("<rss") || body.includes("<feed") || body.includes("<channel"))) {
+            return body;
           }
         } catch (e) {}
       }
-      throw new Error("Could not fetch RSS feed (blocked by CORS or network).");
+
+      throw new Error(
+        "Could not fetch RSS feed (blocked by CORS, proxy timeout, or NextDNS/Family Link). Check allorigins.win, corsproxy.io, cors.eu.org, and the feed host."
+      );
     }
 
     function parseRssFeedXml(xmlText, feedUrl) {

@@ -32,7 +32,7 @@
       display: flex;
       flex-direction: column;
       padding: 14px;
-      padding-bottom: 330px;
+      padding-bottom: 345px;
     }
     header {
       display: flex;
@@ -345,8 +345,8 @@
       background: #202020;
       border: 1px solid #2b2b2b;
       border-radius: 7px;
-      padding: 6px 9px;
-      font-size: 0.74rem;
+      padding: 7px 10px;
+      font-size: 0.75rem;
       color: var(--muted);
     }
     .up-next-header {
@@ -354,22 +354,24 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      margin-bottom: 3px;
+      margin-bottom: 4px;
     }
     .up-next-label {
       font-weight: 700;
       color: var(--text);
-      font-size: 0.7rem;
+      font-size: 0.76rem;
       text-transform: uppercase;
       letter-spacing: 0.03em;
     }
     .up-next-toggle-btn {
-      background: transparent !important;
-      color: var(--accent) !important;
-      border: none !important;
-      padding: 0 2px !important;
-      font-size: 0.7rem !important;
+      background: #2b2b2b !important;
+      color: var(--text) !important;
+      border: 1px solid #3f3f3f !important;
+      border-radius: 999px !important;
+      padding: 5px 12px !important;
+      font-size: 0.82rem !important;
       font-weight: 700 !important;
+      min-width: 58px;
     }
     .up-next-list {
       display: flex;
@@ -547,10 +549,10 @@
     </div>
     <div id="up-next-box" class="up-next-box">
       <div class="up-next-header">
-        <div class="up-next-label">Next 3 Songs (Tap to Play)</div>
-        <button id="toggle-next3-btn" type="button" class="up-next-toggle-btn">Show</button>
+        <div class="up-next-label">Up Next (Tap to Play)</div>
+        <button id="toggle-next3-btn" type="button" class="up-next-toggle-btn">Hide</button>
       </div>
-      <div id="up-next-list" class="up-next-list" style="display:none;">
+      <div id="up-next-list" class="up-next-list">
         <div class="up-next-item">No upcoming tracks queued yet</div>
       </div>
     </div>
@@ -606,7 +608,7 @@
     let shuffleEnabled = false;
     let repeatMode = "off";
     let autoExtendEnabled = true;
-    let next3Collapsed = true;
+    let next3Collapsed = false;
     let isExtendingStation = false;
     let extendWave = 0;
     let isConnectingPlayer = false;
@@ -1100,12 +1102,27 @@
       applyNext3CollapseState();
     }
 
+    function syncQueueToCurrentTrack(currentUri) {
+      if (!currentUri) return;
+      const pools = [curatedStationTracks, activeQueueTracks, currentPlaylistTracks];
+      for (const pool of pools) {
+        if (!Array.isArray(pool) || pool.length === 0) continue;
+        const idx = pool.findIndex((item) => (typeof item === "string" ? item : item.uri) === currentUri);
+        if (idx >= 0) {
+          activeQueueTracks = pool.slice(idx);
+          return;
+        }
+      }
+    }
+
     function renderNextThreeSongs(state) {
       const listEl = document.getElementById("up-next-list");
       const currentUri = (state && state.track_window && state.track_window.current_track && state.track_window.current_track.uri)
         || (currentPlayingTrack && currentPlayingTrack.uri)
         || (activeQueueTracks[0] && activeQueueTracks[0].uri)
         || null;
+
+      syncQueueToCurrentTrack(currentUri);
 
       let upcoming = [];
       let sourceQueue = [];
@@ -1127,6 +1144,17 @@
             });
             break;
           }
+        } else if (list.length > 1) {
+          sourceQueue = list;
+          upcoming = list.slice(1, 4).map((item) => {
+            const full = typeof item === "string" ? trackLookupByUri.get(item) : item;
+            return {
+              uri: full?.uri || (typeof item === "string" ? item : ""),
+              name: full?.name || (typeof item === "string" ? item : "Untitled Track"),
+              artists: (full?.artists || []).map((a) => a.name).join(", "),
+            };
+          });
+          break;
         }
       }
 
@@ -1618,7 +1646,7 @@
         } else {
           const safeList = tracks || [];
           const idx = startIndex || 0;
-          activeQueueTracks = safeList.slice();
+          activeQueueTracks = safeList.slice(idx);
           indexTracks(safeList);
           if (safeList[idx]) {
             currentPlayingTrack = safeList[idx];
@@ -1883,7 +1911,7 @@
             const currentIdx = currentUri ? curatedStationTracks.findIndex((t) => t.uri === currentUri) : 0;
             const startPos = Math.max(0, currentIdx);
             const updatedTracks = curatedStationTracks.slice();
-            activeQueueTracks = updatedTracks;
+            activeQueueTracks = updatedTracks.slice(startPos);
             renderNextThreeSongs(player ? await player.getCurrentState() : null);
             await spotifyFetch(`/me/player/play?device_id=${activeDev}`, {
               method: "PUT",
@@ -1956,11 +1984,11 @@
           typeof item === "string" ? (trackLookupByUri.get(item) || { uri: item }) : item
         );
         indexTracks(normalized);
-        activeQueueTracks = normalized;
         if (opts.preserveStation && curatedStationTracks.length > 0) {
           curatedStationTracks = normalized.slice();
         }
         const startIdx = offsetIndex || 0;
+        activeQueueTracks = normalized.slice(startIdx);
         const uris = normalized.map((t) => t.uri).filter(Boolean);
 
         if (normalized[startIdx]) {
@@ -2088,6 +2116,7 @@
           if (current) {
             currentPlayingTrack = current;
             indexTracks([current, ...(state.track_window.next_tracks || [])]);
+            syncQueueToCurrentTrack(current.uri);
             recordRecentlyPlayed(current);
             document.getElementById("track-name").textContent = current.name;
             document.getElementById("track-artist").textContent = (current.artists || [])

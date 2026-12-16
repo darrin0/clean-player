@@ -718,7 +718,7 @@
 
     <div id="podcasts-view" style="display:none;">
       <div class="action-row" style="margin-bottom:8px;">
-        <button id="mode-rss-podcasts-btn" class="active-toggle">RSS Feeds (Speed + Strict Filter)</button>
+        <button id="mode-rss-podcasts-btn" class="active-toggle">RSS Feeds (Speed + Clean Filter)</button>
         <button id="mode-spotify-podcasts-btn" class="secondary">Spotify Podcasts</button>
       </div>
 
@@ -960,7 +960,7 @@
     const LYRIC_LOOKAHEAD_MS = 1200;
     const LYRIC_TAIL_PAD_MS = 600;
     const PODCAST_SPEED_STEPS = [1.0, 1.25, 1.5, 1.75, 2.0];
-    const BLOCKED_WORDS = [
+    const BLOCKED_LYRIC_WORDS = [
       "fuck", "fucking", "fucked", "fucker", "motherfucker",
       "shit", "shitty", "bullshit",
       "bitch", "bitches",
@@ -969,17 +969,10 @@
       "bastard", "bastards",
       "slut", "sluts", "whore", "whores",
       "dick", "dicks", "cock", "cocks", "pussy", "cunt", "twat",
-      "fag", "faggot", "retard", "retarded",
-      "nsfw", "porn", "porno", "pornography", "xxx", "erotic", "erotica",
-      "hentai", "hookup", "onlyfans", "stripper", "escort", "brothel",
-      "gore", "splatter", "beheading", "cocaine", "heroin", "methamphetamine"
-    ];
-    const BLOCKED_PODCAST_PHRASES = [
-      "after dark", "uncensored", "explicit", "adult only", "18+",
-      "mature audiences", "hookup stories", "sex talk", "dirty jokes"
+      "fag", "faggot", "retard", "retarded"
     ];
     const BLOCKED_PODCAST_CATEGORIES = [
-      "nsfw", "explicit", "adult", "sexuality", "erotica"
+      "nsfw", "explicit", "adult", "erotica", "pornography", "xxx"
     ];
 
     let accessToken = null;
@@ -1105,28 +1098,25 @@
       return s === "true" || s === "yes" || s === "explicit";
     }
 
-    function containsInappropriateText(text) {
+    function containsBlockedWord(text) {
       if (!text) return false;
-      const lower = String(text).toLowerCase();
-      if (BLOCKED_PODCAST_PHRASES.some((phrase) => lower.includes(phrase))) {
-        return true;
-      }
-      const tokens = lower
+      const tokens = String(text)
+        .toLowerCase()
         .replace(/[^a-z0-9']+/g, " ")
         .split(/\s+/)
         .filter(Boolean);
-      return tokens.some((tok) => BLOCKED_WORDS.includes(tok.replace(/^'+|'+$/g, "")));
+      return tokens.some((tok) => BLOCKED_LYRIC_WORDS.includes(tok.replace(/^'+|'+$/g, "")));
     }
 
-    function isSafePodcastMetadata({ explicit = false, title = "", author = "", description = "", categories = [] }) {
+    function isSafePodcastMetadata({ explicit = false, title = "", author = "", categories = [] }) {
       if (isExplicitFlagged(explicit)) return false;
-      if (containsInappropriateText(title) || containsInappropriateText(author) || containsInappropriateText(description)) {
+      if (containsBlockedWord(title) || containsBlockedWord(author)) {
         return false;
       }
       const catList = Array.isArray(categories) ? categories : [categories];
       const badCat = catList.some((c) => {
         const cl = String(c || "").toLowerCase();
-        return BLOCKED_PODCAST_CATEGORIES.some((bc) => cl.includes(bc)) || containsInappropriateText(cl);
+        return BLOCKED_PODCAST_CATEGORIES.some((bc) => cl.includes(bc));
       });
       return !badCat;
     }
@@ -1172,11 +1162,6 @@
         channel.getElementsByTagName("itunes:author")[0]?.textContent ||
         ""
       ).trim();
-      const summary = (
-        channel.querySelector(":scope > description")?.textContent ||
-        channel.getElementsByTagName("itunes:summary")[0]?.textContent ||
-        ""
-      ).trim();
       const feedExplicit =
         channel.getElementsByTagName("itunes:explicit")[0]?.textContent ||
         channel.getElementsByTagName("googleplay:explicit")[0]?.textContent ||
@@ -1189,10 +1174,9 @@
         explicit: feedExplicit,
         title: showTitle,
         author,
-        description: summary,
         categories,
       })) {
-        throw new Error("Feed blocked by Clean Play's inappropriate content filter.");
+        throw new Error("Feed blocked by Clean Play's content filter.");
       }
 
       const items = Array.from(channel.querySelectorAll(":scope > item"));
@@ -1205,11 +1189,6 @@
         if (!audioUrl) return;
 
         const epTitle = (item.querySelector("title")?.textContent || `Episode ${idx + 1}`).trim();
-        const epDesc = (
-          item.querySelector("description")?.textContent ||
-          item.getElementsByTagName("itunes:summary")[0]?.textContent ||
-          ""
-        ).trim();
         const epExplicit =
           item.getElementsByTagName("itunes:explicit")[0]?.textContent ||
           item.getElementsByTagName("googleplay:explicit")[0]?.textContent ||
@@ -1232,7 +1211,6 @@
           explicit: epExplicit,
           title: epTitle,
           author: showTitle,
-          description: epDesc,
           categories,
         })) {
           skippedCount += 1;
@@ -1341,7 +1319,7 @@
         title: episode.name,
         author: episode.artists?.[0]?.name || "",
       })) {
-        showError("Blocked episode by Clean Play safety filter.");
+        showError("Blocked episode by Clean Play filter.");
         return;
       }
 
@@ -1484,13 +1462,11 @@
           const name = item.collectionName || item.trackName || "";
           const publisher = item.artistName || "";
           const genres = item.genres || [];
-          const advisories = [item.collectionExplicitness, item.trackExplicitness, item.contentAdvisoryRating].join(" ");
 
           if (!feedUrl || !isSafePodcastMetadata({
             explicit: item.collectionExplicitness === "explicit" || item.trackExplicitness === "explicit",
             title: name,
             author: publisher,
-            description: advisories,
             categories: genres,
           })) {
             filteredOut += 1;
@@ -1511,7 +1487,7 @@
           const note = document.createElement("div");
           note.className = "status";
           note.style.marginTop = "6px";
-          note.textContent = `${filteredOut} restricted/explicit show${filteredOut === 1 ? "" : "s"} blocked`;
+          note.textContent = `${filteredOut} explicit/filtered show${filteredOut === 1 ? "" : "s"} hidden`;
           container.appendChild(note);
         }
       } catch (err) {
@@ -1541,7 +1517,7 @@
           const note = document.createElement("div");
           note.className = "status";
           note.style.marginBottom = "8px";
-          note.textContent = `${parsed.skippedCount} restricted episode${parsed.skippedCount === 1 ? "" : "s"} filtered out`;
+          note.textContent = `${parsed.skippedCount} explicit/filtered episode${parsed.skippedCount === 1 ? "" : "s"} hidden`;
           container.appendChild(note);
         }
 
@@ -1621,13 +1597,7 @@
     }
 
     function lineContainsBlockedWord(text) {
-      if (!text) return false;
-      const tokens = String(text)
-        .toLowerCase()
-        .replace(/[^a-z0-9']+/g, " ")
-        .split(/\s+/)
-        .filter(Boolean);
-      return tokens.some((tok) => BLOCKED_WORDS.includes(tok.replace(/^'+|'+$/g, "")));
+      return containsBlockedWord(text);
     }
 
     function parseLrcLines(lrcText) {
@@ -2288,7 +2258,6 @@
             explicit: show.explicit,
             title: show.name,
             author: show.publisher,
-            description: show.description,
           }));
         renderPodcastShows(currentPodcastShows, container);
       } catch (err) {
@@ -2317,7 +2286,6 @@
           explicit: show.explicit,
           title: show.name,
           author: show.publisher,
-          description: show.description,
         }));
         const hiddenCount = rawShows.length - cleanShows.length;
         currentPodcastShows = cleanShows;
@@ -2326,7 +2294,7 @@
           const note = document.createElement("div");
           note.className = "status";
           note.style.marginTop = "6px";
-          note.textContent = `${hiddenCount} restricted/explicit show${hiddenCount === 1 ? "" : "s"} hidden`;
+          note.textContent = `${hiddenCount} explicit/filtered show${hiddenCount === 1 ? "" : "s"} hidden`;
           container.appendChild(note);
         }
       } catch (err) {
@@ -2350,7 +2318,6 @@
           explicit: ep.explicit,
           title: ep.name,
           author: showName || publisherName,
-          description: ep.description,
         }));
         const hiddenCount = rawEpisodes.length - cleanEpisodes.length;
 
@@ -2374,7 +2341,7 @@
           const note = document.createElement("div");
           note.className = "status";
           note.style.marginBottom = "8px";
-          note.textContent = `Showing ${normalizedEpisodes.length} clean episodes (${hiddenCount} restricted/explicit hidden)`;
+          note.textContent = `Showing ${normalizedEpisodes.length} clean episodes (${hiddenCount} explicit/filtered hidden)`;
           container.appendChild(note);
         }
 

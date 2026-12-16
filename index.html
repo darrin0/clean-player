@@ -58,6 +58,9 @@
       font-weight: 700;
       font-size: 0.9rem;
       cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     button.secondary {
       background: var(--surface);
@@ -198,6 +201,9 @@
       flex: 1;
       min-width: 0;
       cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     .item-main:active { opacity: 0.8; }
     .item-actions {
@@ -285,6 +291,9 @@
       flex-direction: column;
       gap: 6px;
       z-index: 20;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     .now-playing-row {
       display: flex;
@@ -376,10 +385,19 @@
     .up-next-list {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 3px;
     }
     .up-next-item {
       display: block;
+      width: 100%;
+      text-align: left;
+      background: #262626 !important;
+      color: var(--text) !important;
+      border: 1px solid #333333 !important;
+      border-radius: 6px !important;
+      padding: 4px 8px !important;
+      font-size: 0.74rem !important;
+      font-weight: 500 !important;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -387,8 +405,8 @@
       line-height: 1.25;
     }
     .up-next-item:active {
-      background: var(--surface-hover);
-      color: var(--text);
+      background: var(--surface-hover) !important;
+      border-color: var(--accent) !important;
     }
     .controls {
       display: flex;
@@ -553,7 +571,7 @@
         <button id="toggle-next3-btn" type="button" class="up-next-toggle-btn">Hide</button>
       </div>
       <div id="up-next-list" class="up-next-list">
-        <div class="up-next-item">No upcoming tracks queued yet</div>
+        <div class="up-next-item" style="cursor:default;">No upcoming tracks queued yet</div>
       </div>
     </div>
     <div class="controls">
@@ -1097,7 +1115,11 @@
       btnEl.textContent = next3Collapsed ? "Show" : "Hide";
     }
 
-    function toggleNext3Box() {
+    function toggleNext3Box(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
       next3Collapsed = !next3Collapsed;
       applyNext3CollapseState();
     }
@@ -1117,8 +1139,8 @@
 
     function renderNextThreeSongs(state) {
       const listEl = document.getElementById("up-next-list");
-      const currentUri = (state && state.track_window && state.track_window.current_track && state.track_window.current_track.uri)
-        || (currentPlayingTrack && currentPlayingTrack.uri)
+      const currentTrackObj = (state && state.track_window && state.track_window.current_track) || currentPlayingTrack || null;
+      const currentUri = (currentTrackObj && currentTrackObj.uri)
         || (activeQueueTracks[0] && activeQueueTracks[0].uri)
         || null;
 
@@ -1173,7 +1195,7 @@
       }
 
       if (upcoming.length === 0) {
-        listEl.innerHTML = `<div class="up-next-item">No upcoming tracks queued yet</div>`;
+        listEl.innerHTML = `<div class="up-next-item" style="cursor:default;">No upcoming tracks queued yet</div>`;
         applyNext3CollapseState();
         return;
       }
@@ -1181,10 +1203,13 @@
       listEl.innerHTML = "";
       upcoming.slice(0, 3).forEach((trk, idx) => {
         const line = trk.artists ? `${trk.name} — ${trk.artists}` : trk.name;
-        const row = document.createElement("div");
-        row.className = "up-next-item";
-        row.textContent = `${idx + 1}. ${line}`;
-        row.onclick = () => {
+        const rowBtn = document.createElement("button");
+        rowBtn.type = "button";
+        rowBtn.className = "up-next-item";
+        rowBtn.textContent = `${idx + 1}. ${line}`;
+        rowBtn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
           const isStationContext = curatedStationTracks.length > 0 &&
             (sourceQueue === curatedStationTracks || curatedStationTracks.some((t) => t.uri === trk.uri));
           const baseList = isStationContext
@@ -1201,7 +1226,7 @@
             player.nextTrack();
           }
         };
-        listEl.appendChild(row);
+        listEl.appendChild(rowBtn);
       });
       applyNext3CollapseState();
     }

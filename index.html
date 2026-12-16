@@ -167,7 +167,8 @@
       gap: 8px;
       margin-bottom: 10px;
     }
-    .search-bar input {
+    .search-bar input,
+    .modal-input {
       flex: 1;
       background: var(--surface);
       color: var(--text);
@@ -177,8 +178,13 @@
       font-size: 0.9rem;
       outline: none;
     }
-    .search-bar input:focus {
+    .search-bar input:focus,
+    .modal-input:focus {
       border-color: var(--accent);
+    }
+    .modal-input {
+      width: 100%;
+      margin-bottom: 14px;
     }
     .radio-box {
       background: var(--surface);
@@ -285,7 +291,7 @@
       font-size: 0.92rem;
       line-height: 1.45;
       color: var(--text);
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     .confirm-actions {
       display: flex;
@@ -563,6 +569,30 @@
     </div>
   </div>
 
+  <div id="rename-playlist-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Rename Playlist</div>
+        <button id="close-rename-modal-btn" class="secondary">Cancel</button>
+      </div>
+      <div id="rename-playlist-msg" class="confirm-text">Enter a new name for this playlist:</div>
+      <form id="rename-playlist-form">
+        <input
+          id="rename-playlist-input"
+          type="text"
+          class="modal-input"
+          placeholder="New playlist name..."
+          autocomplete="off"
+          autocorrect="off"
+        />
+        <div class="confirm-actions">
+          <button type="button" id="cancel-rename-playlist-btn" class="secondary">Cancel</button>
+          <button type="submit" id="confirm-rename-playlist-btn">Save Name</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="delete-playlist-modal" class="modal-backdrop">
     <div class="modal-card">
       <div class="modal-header">
@@ -691,6 +721,7 @@
     let currentPlaylistUri = null;
     let currentPlaylistTracks = [];
     let pendingDeletePlaylist = null;
+    let pendingRenamePlaylist = null;
     let cachedPlaylists = loadCachedPlaylistsFromStorage();
     let curatedStationQuery = "";
     let curatedStationTitle = "";
@@ -1442,6 +1473,75 @@
       document.getElementById("details-modal").style.display = "none";
     }
 
+    function openRenamePlaylistModal(playlistId, playlistName) {
+      clearError();
+      if (!playlistId) return;
+      pendingRenamePlaylist = { id: playlistId, name: playlistName || "" };
+      document.getElementById("rename-playlist-msg").innerHTML =
+        `Rename <strong>${escapeHtml(playlistName || "playlist")}</strong>:`;
+      const input = document.getElementById("rename-playlist-input");
+      input.value = playlistName || "";
+      document.getElementById("rename-playlist-modal").style.display = "flex";
+      setTimeout(() => {
+        input.focus();
+        input.select();
+      }, 40);
+    }
+
+    function closeRenamePlaylistModal() {
+      pendingRenamePlaylist = null;
+      document.getElementById("rename-playlist-modal").style.display = "none";
+    }
+
+    async function confirmRenamePlaylist(e) {
+      if (e) e.preventDefault();
+      if (!pendingRenamePlaylist) return;
+
+      const input = document.getElementById("rename-playlist-input");
+      const newName = (input.value || "").trim();
+      if (!newName) {
+        showError("Playlist name cannot be blank.");
+        return;
+      }
+
+      const { id, name: oldName } = pendingRenamePlaylist;
+      const saveBtn = document.getElementById("confirm-rename-playlist-btn");
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+
+      try {
+        await spotifyFetch(`/playlists/${encodeURIComponent(id)}`, {
+          method: "PUT",
+          body: JSON.stringify({ name: newName }),
+        });
+
+        cachedPlaylists = cachedPlaylists.map((pl) =>
+          pl.id === id ? { ...pl, name: newName } : pl
+        );
+        saveCachedPlaylistsToStorage(cachedPlaylists);
+
+        if (currentPlaylistId === id) {
+          currentPlaylistName = newName;
+          document.getElementById("section-title").textContent = newName;
+        }
+
+        closeRenamePlaylistModal();
+        setStatus(`Renamed "${oldName}" to "${newName}"`);
+
+        if (currentPlaylistId === id) {
+          await loadPlaylistTracks(currentPlaylistId, currentPlaylistName, currentPlaylistUri);
+        } else {
+          await loadPlaylists();
+        }
+      } catch (err) {
+        closeRenamePlaylistModal();
+        showError(`Could not rename playlist: ${err.message}`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save Name";
+      }
+    }
+
     function openDeletePlaylistModal(playlistId, playlistName) {
       clearError();
       if (!playlistId) return;
@@ -1633,11 +1733,16 @@
           </div>
           <div class="item-actions">
             <button class="secondary open-btn">Open</button>
+            <button class="secondary ren-pl-btn">Rename</button>
             <button class="danger del-pl-btn">Delete</button>
           </div>
         `;
         div.querySelector(".item-main").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
         div.querySelector(".open-btn").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
+        div.querySelector(".ren-pl-btn").onclick = (e) => {
+          e.stopPropagation();
+          openRenamePlaylistModal(pl.id, pl.name);
+        };
         div.querySelector(".del-pl-btn").onclick = (e) => {
           e.stopPropagation();
           openDeletePlaylistModal(pl.id, pl.name);
@@ -1744,6 +1849,11 @@
         dlListBtn.textContent = "Download List";
         dlListBtn.onclick = () => downloadPlaylistManifest(playlistName, playableTracks);
 
+        const renPlBtn = document.createElement("button");
+        renPlBtn.className = "secondary";
+        renPlBtn.textContent = "Rename Playlist";
+        renPlBtn.onclick = () => openRenamePlaylistModal(playlistId, playlistName);
+
         const delPlBtn = document.createElement("button");
         delPlBtn.className = "danger";
         delPlBtn.textContent = "Delete Playlist";
@@ -1752,6 +1862,7 @@
         actionRow.appendChild(playBtn);
         actionRow.appendChild(shufflePlayBtn);
         actionRow.appendChild(dlListBtn);
+        actionRow.appendChild(renPlBtn);
         actionRow.appendChild(delPlBtn);
         container.appendChild(actionRow);
 
@@ -2490,6 +2601,12 @@
     document.getElementById("close-modal-btn").onclick = closePlaylistModal;
     document.getElementById("playlist-modal").onclick = (e) => {
       if (e.target.id === "playlist-modal") closePlaylistModal();
+    };
+    document.getElementById("close-rename-modal-btn").onclick = closeRenamePlaylistModal;
+    document.getElementById("cancel-rename-playlist-btn").onclick = closeRenamePlaylistModal;
+    document.getElementById("rename-playlist-form").onsubmit = confirmRenamePlaylist;
+    document.getElementById("rename-playlist-modal").onclick = (e) => {
+      if (e.target.id === "rename-playlist-modal") closeRenamePlaylistModal();
     };
     document.getElementById("close-delete-modal-btn").onclick = closeDeletePlaylistModal;
     document.getElementById("cancel-delete-playlist-btn").onclick = closeDeletePlaylistModal;

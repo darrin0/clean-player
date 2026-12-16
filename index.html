@@ -32,7 +32,7 @@
       display: flex;
       flex-direction: column;
       padding: 16px;
-      padding-bottom: 190px;
+      padding-bottom: 195px;
     }
     header {
       display: flex;
@@ -88,14 +88,14 @@
     }
     .nav-tabs {
       display: flex;
-      gap: 10px;
+      gap: 8px;
       margin-bottom: 14px;
     }
     .nav-tabs button {
       flex: 1;
       border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 0.9rem;
+      padding: 10px 8px;
+      font-size: 0.88rem;
     }
     .status-row {
       display: flex;
@@ -124,9 +124,11 @@
       display: flex;
       gap: 10px;
       margin-bottom: 14px;
+      flex-wrap: wrap;
     }
     .action-row button {
       flex: 1;
+      min-width: 120px;
     }
     .search-bar {
       display: flex;
@@ -146,6 +148,34 @@
     .search-bar input:focus {
       border-color: var(--accent);
     }
+    .radio-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .radio-label {
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+      display: block;
+    }
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .chip-btn {
+      background: #252525;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
     .list-item {
       background: var(--surface);
       padding: 14px 16px;
@@ -154,7 +184,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }
     .item-main {
       flex: 1;
@@ -164,9 +194,15 @@
     .item-main:active { opacity: 0.8; }
     .item-actions {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       align-items: center;
       flex-shrink: 0;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .item-actions button {
+      padding: 7px 11px;
+      font-size: 0.78rem;
     }
     .item-title {
       font-weight: 600;
@@ -244,11 +280,11 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .controls button {
-      min-width: 68px;
+      min-width: 66px;
     }
   </style>
 </head>
@@ -261,7 +297,7 @@
 
   <div id="login-screen">
     <h2>Sign in to Spotify</h2>
-    <p>Plays your saved playlists and searched songs with zero album art or video.</p>
+    <p>Plays your saved playlists, searched songs, and curated stations with zero album art or video.</p>
     <div id="login-error" class="error-box" style="display:none; text-align:left;"></div>
     <button id="login-btn">Connect Spotify</button>
   </div>
@@ -269,7 +305,8 @@
   <main id="app" style="display:none;">
     <div class="nav-tabs">
       <button id="tab-playlists-btn" class="active-toggle">Playlists</button>
-      <button id="tab-search-btn" class="secondary">Search Songs</button>
+      <button id="tab-search-btn" class="secondary">Search</button>
+      <button id="tab-radio-btn" class="secondary">Radio</button>
     </div>
 
     <div class="status-row">
@@ -303,6 +340,33 @@
       </form>
       <div id="search-results"></div>
     </div>
+
+    <div id="radio-view" style="display:none;">
+      <div class="radio-box">
+        <label for="radio-input" class="radio-label">Curate Station From Song, Artist, or Mood</label>
+        <form id="radio-form" class="search-bar" style="margin-bottom:0;">
+          <input
+            id="radio-input"
+            type="search"
+            placeholder="Song, artist, genre, or mood..."
+            autocomplete="off"
+            autocorrect="off"
+          />
+          <button type="submit">Curate</button>
+        </form>
+        <div class="chip-row">
+          <button type="button" class="chip-btn" data-radio="acoustic">Acoustic</button>
+          <button type="button" class="chip-btn" data-radio="90s alternative">90s Alternative</button>
+          <button type="button" class="chip-btn" data-radio="instrumental">Instrumental</button>
+          <button type="button" class="chip-btn" data-radio="upbeat clean">Upbeat</button>
+        </div>
+      </div>
+      <div id="radio-controls" class="action-row" style="display:none;">
+        <button id="play-station-btn">Play Station</button>
+        <button id="save-station-btn" class="secondary">Save as Playlist</button>
+      </div>
+      <div id="radio-results"></div>
+    </div>
   </main>
 
   <div id="playlist-modal" class="modal-backdrop">
@@ -317,7 +381,7 @@
 
   <div id="player-bar" class="player-bar">
     <div class="now-playing">
-      <div id="track-name" class="now-title">Select a playlist or song to start</div>
+      <div id="track-name" class="now-title">Select a playlist, song, or station</div>
       <div id="track-artist" class="now-artist">—</div>
     </div>
     <div class="controls">
@@ -368,7 +432,8 @@
     let currentPlaylistUri = null;
     let currentPlaylistTracks = [];
     let cachedPlaylists = [];
-    let pendingAddTrack = null;
+    let curatedStationTitle = "";
+    let curatedStationTracks = [];
 
     function setStatus(text) {
       const el = document.getElementById("status");
@@ -682,6 +747,7 @@
 
         playableTracks.forEach((track, index) => {
           const artists = (track.artists || []).map((a) => a.name).join(", ");
+          const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
           const div = document.createElement("div");
           div.className = "list-item";
           div.innerHTML = `
@@ -690,11 +756,16 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
+              <button class="secondary radio-btn">Radio</button>
               <button class="danger">Remove</button>
             </div>
           `;
           div.querySelector(".item-main").onclick = () =>
             playPlaylistCollection(playlistUri, playableTracks, index, shuffleEnabled);
+          div.querySelector(".radio-btn").onclick = (e) => {
+            e.stopPropagation();
+            openRadioFromSong(track, primaryArtist);
+          };
           div.querySelector(".danger").onclick = (e) => {
             e.stopPropagation();
             removeTrackFromPlaylist(playlistId, track.uri, track.name || "this song");
@@ -709,7 +780,6 @@
 
     async function openAddToPlaylistModal(track) {
       clearError();
-      pendingAddTrack = track;
       document.getElementById("modal-song-label").textContent = `Add "${track.name || "Song"}"`;
       const listEl = document.getElementById("modal-playlist-list");
       listEl.innerHTML = "<div class='status'>Loading playlists...</div>";
@@ -746,7 +816,6 @@
     }
 
     function closePlaylistModal() {
-      pendingAddTrack = null;
       document.getElementById("playlist-modal").style.display = "none";
     }
 
@@ -849,6 +918,110 @@
         tracks.forEach((track, index) => {
           if (!track || !track.uri) return;
           const artists = (track.artists || []).map((a) => a.name).join(", ");
+          const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
+          const div = document.createElement("div");
+          div.className = "list-item";
+          div.innerHTML = `
+            <div class="item-main">
+              <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
+              <div class="item-sub">${escapeHtml(artists)}</div>
+            </div>
+            <div class="item-actions">
+              <button class="secondary radio-btn">Radio</button>
+              <button class="secondary add-btn">+ Add</button>
+              <button class="secondary play-btn">Play</button>
+            </div>
+          `;
+          div.querySelector(".item-main").onclick = () => playTrackList(trackUris, index);
+          div.querySelector(".play-btn").onclick = () => playTrackList(trackUris, index);
+          div.querySelector(".add-btn").onclick = (e) => {
+            e.stopPropagation();
+            openAddToPlaylistModal(track);
+          };
+          div.querySelector(".radio-btn").onclick = (e) => {
+            e.stopPropagation();
+            openRadioFromSong(track, primaryArtist);
+          };
+          resultsEl.appendChild(div);
+        });
+      } catch (err) {
+        resultsEl.innerHTML = "";
+        showError("Search failed: " + err.message);
+      }
+    }
+
+    function openRadioFromSong(track, primaryArtist) {
+      setActiveTab("radio");
+      const query = primaryArtist ? `${track.name} ${primaryArtist}` : track.name;
+      document.getElementById("radio-input").value = query;
+      curateRadioStation(query, `${track.name} Radio`, track);
+    }
+
+    async function curateRadioStation(queryText, customTitle = "", seedTrack = null) {
+      clearError();
+      const trimmed = queryText.trim();
+      const resultsEl = document.getElementById("radio-results");
+      const controlsEl = document.getElementById("radio-controls");
+
+      if (!trimmed) {
+        resultsEl.innerHTML = "<div class='status'>Enter a song, artist, or mood to curate a station.</div>";
+        controlsEl.style.display = "none";
+        return;
+      }
+
+      resultsEl.innerHTML = "<div class='status'>Curating radio station...</div>";
+      controlsEl.style.display = "none";
+
+      try {
+        const primaryData = await spotifyFetch(`/search?q=${encodeURIComponent(trimmed)}&type=track`);
+        let combined = (primaryData && primaryData.tracks && primaryData.tracks.items) || [];
+
+        const firstArtist = seedTrack?.artists?.[0]?.name || combined[0]?.artists?.[0]?.name;
+        if (firstArtist && firstArtist.toLowerCase() !== trimmed.toLowerCase()) {
+          try {
+            const artistData = await spotifyFetch(`/search?q=${encodeURIComponent(firstArtist)}&type=track`);
+            const artistTracks = (artistData && artistData.tracks && artistData.tracks.items) || [];
+            combined = combined.concat(artistTracks);
+          } catch (artistErr) {
+            // Keep primary results if secondary search fails
+          }
+        }
+
+        const seenUris = new Set();
+        const stationTracks = [];
+
+        if (seedTrack && seedTrack.uri) {
+          seenUris.add(seedTrack.uri);
+          stationTracks.push(seedTrack);
+        }
+
+        combined.forEach((tr) => {
+          if (tr && tr.uri && !seenUris.has(tr.uri)) {
+            seenUris.add(tr.uri);
+            stationTracks.push(tr);
+          }
+        });
+
+        curatedStationTitle = customTitle || `${trimmed} Radio`;
+        curatedStationTracks = stationTracks;
+        resultsEl.innerHTML = "";
+
+        if (stationTracks.length === 0) {
+          resultsEl.innerHTML = `<div class="status">No tracks found to build a station for "${escapeHtml(trimmed)}".</div>`;
+          return;
+        }
+
+        controlsEl.style.display = "flex";
+
+        const headerDiv = document.createElement("div");
+        headerDiv.className = "status";
+        headerDiv.innerHTML = `Station: <strong>${escapeHtml(curatedStationTitle)}</strong> (${stationTracks.length} tracks)`;
+        resultsEl.appendChild(headerDiv);
+
+        const uris = stationTracks.map((t) => t.uri);
+
+        stationTracks.forEach((track, index) => {
+          const artists = (track.artists || []).map((a) => a.name).join(", ");
           const div = document.createElement("div");
           div.className = "list-item";
           div.innerHTML = `
@@ -861,8 +1034,8 @@
               <button class="secondary play-btn">Play</button>
             </div>
           `;
-          div.querySelector(".item-main").onclick = () => playTrackList(trackUris, index);
-          div.querySelector(".play-btn").onclick = () => playTrackList(trackUris, index);
+          div.querySelector(".item-main").onclick = () => playTrackList(uris, index);
+          div.querySelector(".play-btn").onclick = () => playTrackList(uris, index);
           div.querySelector(".add-btn").onclick = (e) => {
             e.stopPropagation();
             openAddToPlaylistModal(track);
@@ -871,7 +1044,48 @@
         });
       } catch (err) {
         resultsEl.innerHTML = "";
-        showError("Search failed: " + err.message);
+        showError("Could not curate station: " + err.message);
+      }
+    }
+
+    async function saveCuratedStationAsPlaylist() {
+      clearError();
+      if (!curatedStationTracks.length) return;
+      if (!currentUserId) {
+        try {
+          const profile = await spotifyFetch("/me");
+          currentUserId = profile && profile.id;
+        } catch (err) {
+          showError("Could not verify account ID: " + err.message);
+          return;
+        }
+      }
+      if (!currentUserId) {
+        showError("Missing Spotify user ID to create playlist.");
+        return;
+      }
+
+      try {
+        const created = await spotifyFetch(`/users/${encodeURIComponent(currentUserId)}/playlists`, {
+          method: "POST",
+          body: JSON.stringify({
+            name: curatedStationTitle || "Curated Radio",
+            public: false,
+            description: "Curated in Audio-Only Player",
+          }),
+        });
+        if (!created || !created.id) {
+          throw new Error("Playlist creation returned no ID.");
+        }
+        const uris = curatedStationTracks.map((t) => t.uri);
+        await spotifyFetch(`/playlists/${created.id}/items`, {
+          method: "POST",
+          body: JSON.stringify({ uris }),
+        });
+        cachedPlaylists = [];
+        setStatus(`Saved "${curatedStationTitle}" to Playlists`);
+      } catch (err) {
+        showError("Could not save station as playlist: " + err.message);
       }
     }
 
@@ -898,20 +1112,23 @@
       clearError();
       const playlistsTab = document.getElementById("tab-playlists-btn");
       const searchTab = document.getElementById("tab-search-btn");
+      const radioTab = document.getElementById("tab-radio-btn");
       const playlistsView = document.getElementById("playlists-view");
       const searchView = document.getElementById("search-view");
+      const radioView = document.getElementById("radio-view");
+
+      playlistsTab.className = tabName === "playlists" ? "active-toggle" : "secondary";
+      searchTab.className = tabName === "search" ? "active-toggle" : "secondary";
+      radioTab.className = tabName === "radio" ? "active-toggle" : "secondary";
+
+      playlistsView.style.display = tabName === "playlists" ? "block" : "none";
+      searchView.style.display = tabName === "search" ? "block" : "none";
+      radioView.style.display = tabName === "radio" ? "block" : "none";
 
       if (tabName === "search") {
-        playlistsTab.className = "secondary";
-        searchTab.className = "active-toggle";
-        playlistsView.style.display = "none";
-        searchView.style.display = "block";
         document.getElementById("search-input").focus();
-      } else {
-        playlistsTab.className = "active-toggle";
-        searchTab.className = "secondary";
-        playlistsView.style.display = "block";
-        searchView.style.display = "none";
+      } else if (tabName === "radio") {
+        document.getElementById("radio-input").focus();
       }
     }
 
@@ -1018,6 +1235,7 @@
     document.getElementById("login-btn").onclick = redirectToSpotifyAuth;
     document.getElementById("tab-playlists-btn").onclick = () => setActiveTab("playlists");
     document.getElementById("tab-search-btn").onclick = () => setActiveTab("search");
+    document.getElementById("tab-radio-btn").onclick = () => setActiveTab("radio");
     document.getElementById("back-btn").onclick = loadPlaylists;
     document.getElementById("refresh-btn").onclick = loadPlaylists;
     document.getElementById("shuffle-btn").onclick = toggleShuffle;
@@ -1029,6 +1247,23 @@
       e.preventDefault();
       searchSongs(document.getElementById("search-input").value);
     };
+    document.getElementById("radio-form").onsubmit = (e) => {
+      e.preventDefault();
+      curateRadioStation(document.getElementById("radio-input").value);
+    };
+    document.querySelectorAll(".chip-btn").forEach((btn) => {
+      btn.onclick = () => {
+        const val = btn.getAttribute("data-radio") || "";
+        document.getElementById("radio-input").value = val;
+        curateRadioStation(val, `${btn.textContent} Radio`);
+      };
+    });
+    document.getElementById("play-station-btn").onclick = () => {
+      if (curatedStationTracks.length) {
+        playTrackList(curatedStationTracks.map((t) => t.uri), 0);
+      }
+    };
+    document.getElementById("save-station-btn").onclick = saveCuratedStationAsPlaylist;
     document.getElementById("retry-audio-btn").onclick = () => {
       isConnectingPlayer = false;
       clearError();

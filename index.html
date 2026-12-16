@@ -429,13 +429,18 @@
           ...(options.headers || {}),
         },
       });
-      if (res.status === 204) return null;
       const text = await res.text();
       let json = null;
-      try {
-        json = text ? JSON.parse(text) : null;
-      } catch (e) {
-        throw new Error(`HTTP ${res.status}: ${text.slice(0, 120)}`);
+      if (text) {
+        try {
+          json = JSON.parse(text);
+        } catch (e) {
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}: ${text.slice(0, 120)}`);
+          }
+          // Spotify sometimes returns a plain string/token on HTTP 200 endpoints like /me/player/shuffle
+          return text;
+        }
       }
       if (!res.ok) {
         const apiMsg = json?.error?.message || res.statusText || "Unknown API error";
@@ -462,6 +467,7 @@
     }
 
     async function toggleShuffle() {
+      clearError();
       const nextState = !shuffleEnabled;
       if (!deviceId) {
         shuffleEnabled = nextState;
@@ -600,12 +606,21 @@
     }
 
     async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffle) {
+      clearError();
       if (!deviceId) {
         showError("Audio player is not ready yet (deviceId is still null). Check the status line above or tap Retry Audio.");
         return;
       }
       try {
-        await syncShuffleState(Boolean(useShuffle));
+        shuffleEnabled = Boolean(useShuffle);
+        updateShuffleButton();
+
+        try {
+          await syncShuffleState(Boolean(useShuffle));
+        } catch (shuffleErr) {
+          // Don't block playback if shuffle toggle endpoint complains
+        }
+
         if (useShuffle && tracks && tracks.length > 1) {
           const uris = tracks.map((t) => t.uri);
           for (let i = uris.length - 1; i > 0; i--) {
@@ -642,7 +657,17 @@
       resultsEl.innerHTML = "<div class='status'>Searching Spotify...</div>";
       try {
         const q = encodeURIComponent(trimmed);
-        const data = await spotifyFetch(`/search?q=${q}&type=track&limit=10`);
+        let data;
+        try {
+          data = await spotifyFetch(`/search?q=${q}&type=track&limit=5`);
+        } catch (limitErr) {
+          if (String(limitErr.message).includes("Invalid limit")) {
+            data = await spotifyFetch(`/search?q=${q}&type=track`);
+          } else {
+            throw limitErr;
+          }
+        }
+
         const tracks = (data && data.tracks && data.tracks.items) || [];
         resultsEl.innerHTML = "";
 
@@ -675,6 +700,7 @@
     }
 
     async function playTrackList(uris, offsetIndex) {
+      clearError();
       if (!deviceId) {
         showError("Audio player is not ready yet (deviceId is still null). Check the status line above or tap Retry Audio.");
         return;

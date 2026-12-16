@@ -642,7 +642,7 @@
       resultsEl.innerHTML = "<div class='status'>Searching Spotify...</div>";
       try {
         const q = encodeURIComponent(trimmed);
-        const data = await spotifyFetch(`/search?q=${q}&type=track&limit=25`);
+        const data = await spotifyFetch(`/search?q=${q}&type=track&limit=10`);
         const tracks = (data && data.tracks && data.tracks.items) || [];
         resultsEl.innerHTML = "";
 

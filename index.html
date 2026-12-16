@@ -181,7 +181,7 @@
   ></script>
   <script>
     // =========================================================
-    // 1. REPLACE WITH YOUR SPOTIFY DEVELOPER APP CLIENT ID
+    // 1. SPOTIFY DEVELOPER APP CLIENT ID
     // =========================================================
     const CLIENT_ID = "4e43e68547654acb88ecb26145d83b46";
     const REDIRECT_URI = window.location.origin + window.location.pathname;
@@ -382,13 +382,16 @@
         }
 
         items.forEach((pl) => {
-          if (!pl) return;
+          if (!pl || !pl.name) return;
+          const trackCount = (pl.tracks && typeof pl.tracks.total === "number")
+            ? `${pl.tracks.total} tracks`
+            : "Playlist";
           const div = document.createElement("div");
           div.className = "list-item";
           div.innerHTML = `
             <div>
               <div class="item-title">${escapeHtml(pl.name)}</div>
-              <div class="item-sub">${pl.tracks.total} tracks</div>
+              <div class="item-sub">${trackCount}</div>
             </div>
             <button class="secondary">Open</button>
           `;
@@ -432,12 +435,12 @@
         items.forEach((entry, index) => {
           const track = entry.track;
           if (!track || !track.uri) return;
-          const artists = track.artists.map((a) => a.name).join(", ");
+          const artists = (track.artists || []).map((a) => a.name).join(", ");
           const div = document.createElement("div");
           div.className = "list-item";
           div.innerHTML = `
             <div>
-              <div class="item-title">${escapeHtml(track.name)}</div>
+              <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
           `;
@@ -511,7 +514,7 @@
         const current = state.track_window.current_track;
         if (current) {
           document.getElementById("track-name").textContent = current.name;
-          document.getElementById("track-artist").textContent = current.artists
+          document.getElementById("track-artist").textContent = (current.artists || [])
             .map((a) => a.name)
             .join(", ");
         }

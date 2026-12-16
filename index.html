@@ -32,7 +32,7 @@
       display: flex;
       flex-direction: column;
       padding: 16px;
-      padding-bottom: 260px;
+      padding-bottom: 315px;
     }
     header {
       display: flex;
@@ -280,10 +280,10 @@
       right: 0;
       background: #181818;
       border-top: 1px solid var(--border);
-      padding: 14px 16px;
+      padding: 12px 16px 14px;
       display: none;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       z-index: 20;
     }
     .now-playing {
@@ -300,6 +300,30 @@
       font-size: 0.85rem;
       color: var(--muted);
       margin-top: 2px;
+    }
+    .seek-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .seek-step-btn {
+      padding: 4px 8px !important;
+      font-size: 0.74rem !important;
+      min-width: 44px !important;
+      border-radius: 999px;
+    }
+    .seek-time {
+      min-width: 34px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    #seek-slider {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 20px;
     }
     .up-next-box {
       background: #202020;
@@ -320,12 +344,19 @@
     .up-next-list {
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 4px;
     }
     .up-next-item {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 4px;
+    }
+    .up-next-item:active {
+      background: var(--surface-hover);
+      color: var(--text);
     }
     .controls {
       display: flex;
@@ -474,8 +505,15 @@
       <div id="track-name" class="now-title">Select a playlist, song, or station</div>
       <div id="track-artist" class="now-artist">—</div>
     </div>
+    <div class="seek-bar-wrap">
+      <button id="seek-back-10-btn" class="secondary seek-step-btn">-10s</button>
+      <span id="seek-elapsed" class="seek-time">0:00</span>
+      <input id="seek-slider" type="range" min="0" max="1000" value="0" step="1" />
+      <span id="seek-duration" class="seek-time">0:00</span>
+      <button id="seek-fwd-10-btn" class="secondary seek-step-btn">+10s</button>
+    </div>
     <div id="up-next-box" class="up-next-box">
-      <div class="up-next-label">Next 3 Songs</div>
+      <div class="up-next-label">Next 3 Songs (Tap to Play)</div>
       <div id="up-next-list" class="up-next-list">
         <div class="up-next-item">No upcoming tracks queued yet</div>
       </div>
@@ -545,11 +583,69 @@
     let activeQueueTracks = [];
     let recentlyPlayedTracks = loadRecentTracksFromStorage();
     let trackLookupByUri = new Map();
+    let currentDurationMs = 0;
+    let currentPositionMs = 0;
+    let isSeeking = false;
+    let seekPollInterval = null;
 
     indexTracks(recentlyPlayedTracks);
 
     function getActiveTargetDeviceId() {
       return targetPlaybackDeviceId || deviceId;
+    }
+
+    function slugifyFilename(name) {
+      return String(name || "spotify-manifest")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "spotify-manifest";
+    }
+
+    function triggerTextFileDownload(filename, content) {
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function downloadSongManifest(track) {
+      if (!track) return;
+      const full = trackLookupByUri.get(track.uri) || track;
+      const artists = (full.artists || []).map((a) => a.name).join(", ") || "Unknown Artist";
+      const lines = [
+        "Clean Music Player - Song Info (DRM-free audio download is not supported by Spotify Web SDK)",
+        `Title: ${full.name || "Untitled Track"}`,
+        `Artist(s): ${artists}`,
+        `Album: ${full.album?.name || "—"}`,
+        `Release Date: ${full.album?.release_date || "—"}`,
+        `Duration: ${formatDuration(full.duration_ms)}`,
+        `Explicit: ${full.explicit === true ? "Yes" : "No"}`,
+        `Spotify URI: ${full.uri || "—"}`,
+      ];
+      triggerTextFileDownload(`${slugifyFilename(full.name)}-info.txt`, lines.join("\n"));
+      setStatus(`Downloaded song info for "${full.name || "Track"}"`);
+    }
+
+    function downloadPlaylistManifest(playlistTitle, tracks) {
+      const list = Array.isArray(tracks) ? tracks : [];
+      const lines = [
+        `Clean Music Player - Playlist Tracklist (${playlistTitle || "Playlist"})`,
+        "Note: Spotify Web Playback SDK does not allow downloading encrypted audio files.",
+        `Total Tracks: ${list.length}`,
+        "",
+      ];
+      list.forEach((tr, idx) => {
+        const full = trackLookupByUri.get(tr.uri) || tr;
+        const artists = (full.artists || []).map((a) => a.name).join(", ") || "Unknown Artist";
+        lines.push(`${idx + 1}. ${full.name || "Untitled Track"} — ${artists} [${formatDuration(full.duration_ms)}] (${full.uri || ""})`);
+      });
+      triggerTextFileDownload(`${slugifyFilename(playlistTitle)}-playlist.txt`, lines.join("\n"));
+      setStatus(`Downloaded tracklist for "${playlistTitle || "Playlist"}"`);
     }
 
     function loadRecentTracksFromStorage() {
@@ -615,6 +711,7 @@
             <div class="item-sub">${escapeHtml(artists)}</div>
           </div>
           <div class="item-actions">
+            <button class="secondary dl-btn">Download</button>
             <button class="secondary info-btn">Details</button>
             <button class="secondary radio-btn">Radio</button>
             <button class="secondary add-btn">+ Add</button>
@@ -623,6 +720,10 @@
         `;
         div.querySelector(".item-main").onclick = () => playTrackList(recentlyPlayedTracks, index);
         div.querySelector(".play-btn").onclick = () => playTrackList(recentlyPlayedTracks, index);
+        div.querySelector(".dl-btn").onclick = (e) => {
+          e.stopPropagation();
+          downloadSongManifest(track);
+        };
         div.querySelector(".info-btn").onclick = (e) => {
           e.stopPropagation();
           openSongDetails(track);
@@ -660,11 +761,81 @@
     }
 
     function formatDuration(ms) {
-      if (typeof ms !== "number" || Number.isNaN(ms) || ms <= 0) return "—";
+      if (typeof ms !== "number" || Number.isNaN(ms) || ms < 0) return "0:00";
       const totalSec = Math.floor(ms / 1000);
       const mins = Math.floor(totalSec / 60);
       const secs = totalSec % 60;
       return `${mins}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function updateSeekDisplay(posMs, durMs) {
+      const safeDur = Math.max(0, Number(durMs) || 0);
+      const safePos = Math.min(safeDur, Math.max(0, Number(posMs) || 0));
+      document.getElementById("seek-elapsed").textContent = formatDuration(safePos);
+      document.getElementById("seek-duration").textContent = formatDuration(safeDur);
+
+      const slider = document.getElementById("seek-slider");
+      if (!isSeeking) {
+        slider.max = safeDur > 0 ? String(safeDur) : "1000";
+        slider.value = safeDur > 0 ? String(safePos) : "0";
+      }
+    }
+
+    function startSeekPolling() {
+      if (seekPollInterval) clearInterval(seekPollInterval);
+      seekPollInterval = setInterval(async () => {
+        if (!player || isPaused || isSeeking) return;
+        try {
+          const st = await player.getCurrentState();
+          if (st && st.track_window && st.track_window.current_track) {
+            currentDurationMs = st.duration || st.track_window.current_track.duration_ms || currentDurationMs;
+            currentPositionMs = typeof st.position === "number" ? st.position : currentPositionMs;
+            updateSeekDisplay(currentPositionMs, currentDurationMs);
+          }
+        } catch (e) {
+          // Ignore transient polling errors
+        }
+      }, 500);
+    }
+
+    async function commitSeekPosition(targetMs) {
+      const clamped = Math.min(Math.max(0, Number(targetMs) || 0), Math.max(0, currentDurationMs));
+      currentPositionMs = clamped;
+      updateSeekDisplay(currentPositionMs, currentDurationMs);
+      if (player && deviceId) {
+        try {
+          await player.seek(clamped);
+          return;
+        } catch (e) {
+          // Fall back to Web API seek endpoint
+        }
+      }
+      const activeDev = getActiveTargetDeviceId();
+      if (activeDev) {
+        try {
+          await spotifyFetch(`/me/player/seek?position_ms=${Math.round(clamped)}&device_id=${activeDev}`, {
+            method: "PUT",
+          });
+        } catch (err) {
+          showError("Could not seek within song: " + err.message);
+        }
+      }
+    }
+
+    async function stepSeekBySeconds(deltaSec) {
+      if (!player && !getActiveTargetDeviceId()) return;
+      let basePos = currentPositionMs;
+      if (player) {
+        try {
+          const st = await player.getCurrentState();
+          if (st) {
+            if (st.duration) currentDurationMs = st.duration;
+            if (typeof st.position === "number") basePos = st.position;
+          }
+        } catch (e) {}
+      }
+      const nextPos = basePos + deltaSec * 1000;
+      await commitSeekPosition(nextPos);
     }
 
     function setStatus(text) {
@@ -909,37 +1080,44 @@
 
     function renderNextThreeSongs(state) {
       const listEl = document.getElementById("up-next-list");
-      const sdkNext = (state && state.track_window && Array.isArray(state.track_window.next_tracks))
-        ? state.track_window.next_tracks.filter(Boolean)
-        : [];
+      const currentUri = (state && state.track_window && state.track_window.current_track && state.track_window.current_track.uri)
+        || (activeQueueTracks[0] && activeQueueTracks[0].uri)
+        || null;
 
       let upcoming = [];
-      if (sdkNext.length > 0) {
-        upcoming = sdkNext.slice(0, 3).map((t) => ({
-          name: t.name || "Untitled Track",
-          artists: (t.artists || []).map((a) => a.name).join(", "),
-        }));
-      } else {
-        const currentUri = state && state.track_window && state.track_window.current_track
-          ? state.track_window.current_track.uri
-          : null;
-        const sourceList = curatedStationTracks.length > 0 ? curatedStationTracks : activeQueueTracks;
-        if (sourceList && sourceList.length > 0) {
-          const curIdx = currentUri ? sourceList.findIndex((t) => (typeof t === "string" ? t : t.uri) === currentUri) : -1;
-          const start = curIdx >= 0 ? curIdx + 1 : 0;
-          upcoming = sourceList.slice(start, start + 3).map((item) => {
-            if (typeof item === "string") {
-              const known = trackLookupByUri.get(item);
+      let sourceQueue = [];
+
+      const candidates = [activeQueueTracks, currentPlaylistTracks, curatedStationTracks];
+      for (const list of candidates) {
+        if (!Array.isArray(list) || list.length === 0) continue;
+        if (currentUri) {
+          const foundIdx = list.findIndex((item) => (typeof item === "string" ? item : item.uri) === currentUri);
+          if (foundIdx >= 0 && foundIdx + 1 < list.length) {
+            sourceQueue = list;
+            upcoming = list.slice(foundIdx + 1, foundIdx + 4).map((item) => {
+              const full = typeof item === "string" ? trackLookupByUri.get(item) : item;
               return {
-                name: known?.name || item,
-                artists: (known?.artists || []).map((a) => a.name).join(", "),
+                uri: full?.uri || (typeof item === "string" ? item : ""),
+                name: full?.name || (typeof item === "string" ? item : "Untitled Track"),
+                artists: (full?.artists || []).map((a) => a.name).join(", "),
               };
-            }
-            return {
-              name: item.name || "Untitled Track",
-              artists: (item.artists || []).map((a) => a.name).join(", "),
-            };
-          });
+            });
+            break;
+          }
+        }
+      }
+
+      if (upcoming.length < 3 && state && state.track_window && Array.isArray(state.track_window.next_tracks)) {
+        const seenNames = new Set(upcoming.map((u) => `${u.name}::${u.artists}`));
+        for (const t of state.track_window.next_tracks) {
+          if (!t) continue;
+          const artists = (t.artists || []).map((a) => a.name).join(", ");
+          const key = `${t.name || "Untitled Track"}::${artists}`;
+          if (!seenNames.has(key)) {
+            seenNames.add(key);
+            upcoming.push({ uri: t.uri || "", name: t.name || "Untitled Track", artists });
+          }
+          if (upcoming.length >= 3) break;
         }
       }
 
@@ -948,12 +1126,27 @@
         return;
       }
 
-      listEl.innerHTML = upcoming
-        .map((trk, idx) => {
-          const line = trk.artists ? `${trk.name} — ${trk.artists}` : trk.name;
-          return `<div class="up-next-item">${idx + 1}. ${escapeHtml(line)}</div>`;
-        })
-        .join("");
+      listEl.innerHTML = "";
+      upcoming.slice(0, 3).forEach((trk, idx) => {
+        const line = trk.artists ? `${trk.name} — ${trk.artists}` : trk.name;
+        const row = document.createElement("div");
+        row.className = "up-next-item";
+        row.textContent = `${idx + 1}. ${line}`;
+        row.onclick = () => {
+          const baseList = sourceQueue.length > 0 ? sourceQueue : activeQueueTracks;
+          if (baseList.length > 0 && trk.uri) {
+            const targetIdx = baseList.findIndex((item) => (typeof item === "string" ? item : item.uri) === trk.uri);
+            if (targetIdx >= 0) {
+              playTrackList(baseList, targetIdx);
+              return;
+            }
+          }
+          if (player) {
+            player.nextTrack();
+          }
+        };
+        listEl.appendChild(row);
+      });
     }
 
     function openSongDetails(track) {
@@ -1233,8 +1426,14 @@
         shufflePlayBtn.textContent = "Shuffle Now";
         shufflePlayBtn.onclick = () => playPlaylistCollection(playlistUri, playableTracks, 0, true);
 
+        const dlListBtn = document.createElement("button");
+        dlListBtn.className = "secondary";
+        dlListBtn.textContent = "Download List";
+        dlListBtn.onclick = () => downloadPlaylistManifest(playlistName, playableTracks);
+
         actionRow.appendChild(playBtn);
         actionRow.appendChild(shufflePlayBtn);
+        actionRow.appendChild(dlListBtn);
         container.appendChild(actionRow);
 
         if (playableTracks.length === 0) {
@@ -1256,6 +1455,7 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
+              <button class="secondary dl-btn">Download</button>
               <button class="secondary info-btn">Details</button>
               <button class="secondary radio-btn">Radio</button>
               <button class="danger">Remove</button>
@@ -1263,6 +1463,10 @@
           `;
           div.querySelector(".item-main").onclick = () =>
             playPlaylistCollection(playlistUri, playableTracks, index, shuffleEnabled);
+          div.querySelector(".dl-btn").onclick = (e) => {
+            e.stopPropagation();
+            downloadSongManifest(track);
+          };
           div.querySelector(".info-btn").onclick = (e) => {
             e.stopPropagation();
             openSongDetails(track);
@@ -1392,10 +1596,10 @@
         } else {
           const safeList = tracks || [];
           const idx = startIndex || 0;
-          activeQueueTracks = safeList.slice(idx);
+          activeQueueTracks = safeList.slice();
           indexTracks(safeList);
           if (safeList[idx]) recordRecentlyPlayed(safeList[idx]);
-          renderNextThreeSongs(null);
+          renderNextThreeSongs({ track_window: { current_track: safeList[idx] } });
           await spotifyFetch(endpoint, {
             method: "PUT",
             body: JSON.stringify({
@@ -1452,6 +1656,7 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
+              <button class="secondary dl-btn">Download</button>
               <button class="secondary info-btn">Details</button>
               <button class="secondary radio-btn">Radio</button>
               <button class="secondary add-btn">+ Add</button>
@@ -1460,6 +1665,10 @@
           `;
           div.querySelector(".item-main").onclick = () => playTrackList(cleanTracks, index);
           div.querySelector(".play-btn").onclick = () => playTrackList(cleanTracks, index);
+          div.querySelector(".dl-btn").onclick = (e) => {
+            e.stopPropagation();
+            downloadSongManifest(track);
+          };
           div.querySelector(".info-btn").onclick = (e) => {
             e.stopPropagation();
             openSongDetails(track);
@@ -1525,6 +1734,7 @@
             <div class="item-sub">${escapeHtml(artists)}</div>
           </div>
           <div class="item-actions">
+            <button class="secondary dl-btn">Download</button>
             <button class="secondary info-btn">Details</button>
             <button class="secondary add-btn">+ Add</button>
             <button class="secondary play-btn">Play</button>
@@ -1532,6 +1742,10 @@
         `;
         div.querySelector(".item-main").onclick = () => playTrackList(curatedStationTracks, index);
         div.querySelector(".play-btn").onclick = () => playTrackList(curatedStationTracks, index);
+        div.querySelector(".dl-btn").onclick = (e) => {
+          e.stopPropagation();
+          downloadSongManifest(track);
+        };
         div.querySelector(".info-btn").onclick = (e) => {
           e.stopPropagation();
           openSongDetails(track);
@@ -1745,16 +1959,7 @@
           recordRecentlyPlayed(normalized[startIdx]);
         }
 
-        const nextPreview = normalized.slice(startIdx + 1, startIdx + 4);
-        if (nextPreview.length > 0) {
-          document.getElementById("up-next-list").innerHTML = nextPreview
-            .map((trk, idx) => {
-              const art = (trk.artists || []).map((a) => a.name).join(", ");
-              const label = art ? `${trk.name} — ${art}` : (trk.name || "Untitled Track");
-              return `<div class="up-next-item">${idx + 1}. ${escapeHtml(label)}</div>`;
-            })
-            .join("");
-        }
+        renderNextThreeSongs({ track_window: { current_track: normalized[startIdx] } });
 
         await spotifyFetch(`/me/player/play?device_id=${activeDev}`, {
           method: "PUT",
@@ -1848,6 +2053,7 @@
           document.getElementById("retry-audio-btn").style.display = "none";
           setStatus("Step 3/3: Ready to play");
           document.getElementById("player-bar").style.display = "flex";
+          startSeekPolling();
         });
 
         player.addListener("not_ready", () => {
@@ -1876,6 +2082,10 @@
             document.getElementById("track-artist").textContent = (current.artists || [])
               .map((a) => a.name)
               .join(", ");
+
+            currentDurationMs = state.duration || current.duration_ms || 0;
+            currentPositionMs = typeof state.position === "number" ? state.position : 0;
+            updateSeekDisplay(currentPositionMs, currentDurationMs);
 
             renderNextThreeSongs(state);
 
@@ -1918,6 +2128,20 @@
     }
 
     // --- UI Event Wiring ---
+    const seekSlider = document.getElementById("seek-slider");
+    seekSlider.addEventListener("input", () => {
+      isSeeking = true;
+      const val = Number(seekSlider.value) || 0;
+      document.getElementById("seek-elapsed").textContent = formatDuration(val);
+    });
+    seekSlider.addEventListener("change", async () => {
+      const val = Number(seekSlider.value) || 0;
+      isSeeking = false;
+      await commitSeekPosition(val);
+    });
+    document.getElementById("seek-back-10-btn").onclick = () => stepSeekBySeconds(-10);
+    document.getElementById("seek-fwd-10-btn").onclick = () => stepSeekBySeconds(10);
+
     document.getElementById("login-btn").onclick = redirectToSpotifyAuth;
     document.getElementById("devices-btn").onclick = openDevicesModal;
     document.getElementById("close-devices-btn").onclick = closeDevicesModal;

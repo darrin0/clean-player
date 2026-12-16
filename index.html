@@ -2443,6 +2443,21 @@
       }
     }
 
+    async function playSearchedSongAsStation(track) {
+      clearError();
+      if (!track || !track.uri) return;
+      indexTracks([track]);
+      const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
+      const query = primaryArtist ? `${track.name} ${primaryArtist}` : (track.name || "");
+      const safeSeed = isCleanTrack(track) ? track : null;
+      document.getElementById("radio-input").value = query;
+      setStatus(`Auto-creating station from "${track.name || "selected song"}"...`);
+      await curateRadioStation(query, `${track.name || "Selected Song"} Radio`, safeSeed);
+      if (curatedStationTracks.length > 0 && getActiveTargetDeviceId()) {
+        await playTrackList(curatedStationTracks, 0, { preserveStation: true });
+      }
+    }
+
     async function searchSongs(query) {
       clearError();
       const trimmed = query.trim();
@@ -2475,7 +2490,7 @@
           resultsEl.appendChild(noteDiv);
         }
 
-        cleanTracks.forEach((track, index) => {
+        cleanTracks.forEach((track) => {
           const artists = (track.artists || []).map((a) => a.name).join(", ");
           const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
           const div = document.createElement("div");
@@ -2491,8 +2506,8 @@
               <button class="secondary play-btn">Play</button>
             </div>
           `;
-          div.querySelector(".item-main").onclick = () => playTrackList(cleanTracks, index);
-          div.querySelector(".play-btn").onclick = () => playTrackList(cleanTracks, index);
+          div.querySelector(".item-main").onclick = () => playSearchedSongAsStation(track);
+          div.querySelector(".play-btn").onclick = () => playSearchedSongAsStation(track);
           div.querySelector(".radio-btn").onclick = (e) => {
             e.stopPropagation();
             openRadioFromSong(track, primaryArtist);

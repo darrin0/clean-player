@@ -32,7 +32,7 @@
       display: flex;
       flex-direction: column;
       padding: 16px;
-      padding-bottom: 205px;
+      padding-bottom: 260px;
     }
     header {
       display: flex;
@@ -41,8 +41,14 @@
       padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
       margin-bottom: 14px;
+      gap: 8px;
     }
     h1 { font-size: 1.25rem; font-weight: 700; }
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
     button {
       background: var(--accent);
       color: #000;
@@ -88,14 +94,14 @@
     }
     .nav-tabs {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       margin-bottom: 14px;
     }
     .nav-tabs button {
       flex: 1;
       border-radius: 10px;
-      padding: 10px 8px;
-      font-size: 0.88rem;
+      padding: 10px 6px;
+      font-size: 0.84rem;
     }
     .status-row {
       display: flex;
@@ -201,8 +207,8 @@
       justify-content: flex-end;
     }
     .item-actions button {
-      padding: 7px 11px;
-      font-size: 0.78rem;
+      padding: 7px 10px;
+      font-size: 0.76rem;
     }
     .item-title {
       font-weight: 600;
@@ -234,8 +240,8 @@
       border: 1px solid var(--border);
       border-radius: 14px;
       width: 100%;
-      max-width: 380px;
-      max-height: 75vh;
+      max-width: 390px;
+      max-height: 78vh;
       overflow-y: auto;
       padding: 16px;
     }
@@ -248,6 +254,25 @@
       border-bottom: 1px solid var(--border);
     }
     .modal-title { font-size: 1rem; font-weight: 700; }
+    .detail-row {
+      padding: 10px 0;
+      border-bottom: 1px solid #282828;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .detail-row:last-child { border-bottom: none; }
+    .detail-key {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .detail-val {
+      font-size: 0.92rem;
+      color: var(--text);
+      word-break: break-word;
+    }
     .player-bar {
       position: fixed;
       bottom: 0;
@@ -255,10 +280,10 @@
       right: 0;
       background: #181818;
       border-top: 1px solid var(--border);
-      padding: 16px;
+      padding: 14px 16px;
       display: none;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       z-index: 20;
     }
     .now-playing {
@@ -276,15 +301,43 @@
       color: var(--muted);
       margin-top: 2px;
     }
+    .up-next-box {
+      background: #202020;
+      border: 1px solid #2b2b2b;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .up-next-label {
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .up-next-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .up-next-item {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .controls {
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
     }
     .controls button {
-      min-width: 64px;
+      min-width: 58px;
+      padding: 7px 10px;
+      font-size: 0.8rem;
     }
   </style>
 </head>
@@ -292,7 +345,10 @@
 
   <header>
     <h1>Audio-Only Player</h1>
-    <button id="logout-btn" class="secondary" style="display:none;">Log Out</button>
+    <div class="header-actions">
+      <button id="devices-btn" class="secondary" style="display:none;">Speakers</button>
+      <button id="logout-btn" class="secondary" style="display:none;">Log Out</button>
+    </div>
   </header>
 
   <div id="login-screen">
@@ -307,6 +363,7 @@
       <button id="tab-playlists-btn" class="active-toggle">Playlists</button>
       <button id="tab-search-btn" class="secondary">Search</button>
       <button id="tab-radio-btn" class="secondary">Radio</button>
+      <button id="tab-recent-btn" class="secondary">Recent</button>
     </div>
 
     <div class="status-row">
@@ -317,9 +374,10 @@
     <div id="error-banner" class="error-box" style="display:none;"></div>
 
     <div id="playlists-view">
-      <div id="view-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div id="view-header" style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
         <h2 id="section-title" style="font-size:1.1rem;">Your Playlists</h2>
-        <div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="new-playlist-btn" class="secondary">+ New Playlist</button>
           <button id="refresh-btn" class="secondary">Refresh</button>
           <button id="back-btn" class="secondary" style="display:none;">All Playlists</button>
         </div>
@@ -368,6 +426,14 @@
       </div>
       <div id="radio-results"></div>
     </div>
+
+    <div id="recent-view" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="font-size:1.1rem;">Recently Played</h2>
+        <button id="clear-recent-btn" class="secondary">Clear History</button>
+      </div>
+      <div id="recent-results"></div>
+    </div>
   </main>
 
   <div id="playlist-modal" class="modal-backdrop">
@@ -380,14 +446,45 @@
     </div>
   </div>
 
+  <div id="details-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Song Details</div>
+        <button id="close-details-btn" class="secondary">Close</button>
+      </div>
+      <div id="details-body"></div>
+    </div>
+  </div>
+
+  <div id="devices-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Speakers & Devices</div>
+        <button id="close-devices-btn" class="secondary">Close</button>
+      </div>
+      <div class="status" style="margin-bottom:10px;">
+        Shows Spotify Connect speakers available on your account/network. Direct Chromecast/Cast discovery from a web page is not supported by Spotify's browser SDK.
+      </div>
+      <div id="devices-body"></div>
+    </div>
+  </div>
+
   <div id="player-bar" class="player-bar">
     <div class="now-playing">
       <div id="track-name" class="now-title">Select a playlist, song, or station</div>
       <div id="track-artist" class="now-artist">—</div>
     </div>
+    <div id="up-next-box" class="up-next-box">
+      <div class="up-next-label">Next 3 Songs</div>
+      <div id="up-next-list" class="up-next-list">
+        <div class="up-next-item">No upcoming tracks queued yet</div>
+      </div>
+    </div>
     <div class="controls">
       <button id="auto-extend-btn" class="active-toggle">Auto-Mix: On</button>
       <button id="shuffle-btn" class="secondary">Shuffle: Off</button>
+      <button id="repeat-btn" class="secondary">Repeat: Off</button>
+      <button id="mute-btn" class="secondary">Mute</button>
       <button id="prev-btn" class="secondary">Prev</button>
       <button id="play-pause-btn">Play</button>
       <button id="next-btn" class="secondary">Next</button>
@@ -421,13 +518,18 @@
       "user-modify-playback-state",
       "user-read-playback-state"
     ].join(" ");
+    const RECENT_STORAGE_KEY = "clean_player_recent_tracks_v1";
+    const MAX_RECENT_TRACKS = 15;
 
     let accessToken = null;
     let currentUserId = null;
     let deviceId = null;
+    let targetPlaybackDeviceId = null;
     let player = null;
     let isPaused = true;
+    let isMuted = false;
     let shuffleEnabled = false;
+    let repeatMode = "off";
     let autoExtendEnabled = true;
     let isExtendingStation = false;
     let extendWave = 0;
@@ -440,10 +542,129 @@
     let curatedStationQuery = "";
     let curatedStationTitle = "";
     let curatedStationTracks = [];
-    let activeQueueUris = [];
+    let activeQueueTracks = [];
+    let recentlyPlayedTracks = loadRecentTracksFromStorage();
+    let trackLookupByUri = new Map();
+
+    indexTracks(recentlyPlayedTracks);
+
+    function getActiveTargetDeviceId() {
+      return targetPlaybackDeviceId || deviceId;
+    }
+
+    function loadRecentTracksFromStorage() {
+      try {
+        const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter((t) => t && t.uri) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveRecentTracksToStorage() {
+      try {
+        localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentlyPlayedTracks.slice(0, MAX_RECENT_TRACKS)));
+      } catch (e) {
+        // Ignore storage quota errors
+      }
+    }
+
+    function recordRecentlyPlayed(track) {
+      if (!track || !track.uri) return;
+      const full = trackLookupByUri.get(track.uri) || track;
+      const snapshot = {
+        uri: full.uri,
+        name: full.name || "Untitled Track",
+        artists: (full.artists || []).map((a) => ({ name: a.name })),
+        album: full.album ? {
+          name: full.album.name || "—",
+          release_date: full.album.release_date || "—",
+        } : undefined,
+        duration_ms: full.duration_ms,
+        track_number: full.track_number,
+        explicit: Boolean(full.explicit),
+      };
+      indexTracks([snapshot]);
+      recentlyPlayedTracks = [
+        snapshot,
+        ...recentlyPlayedTracks.filter((item) => item.uri !== snapshot.uri),
+      ].slice(0, MAX_RECENT_TRACKS);
+      saveRecentTracksToStorage();
+      if (document.getElementById("recent-view").style.display !== "none") {
+        renderRecentTracks();
+      }
+    }
+
+    function renderRecentTracks() {
+      const container = document.getElementById("recent-results");
+      if (!recentlyPlayedTracks.length) {
+        container.innerHTML = "<div class='status'>No recently played songs yet. Play a track from Playlists, Search, or Radio to build history.</div>";
+        return;
+      }
+
+      container.innerHTML = "";
+      recentlyPlayedTracks.forEach((track, index) => {
+        const artists = (track.artists || []).map((a) => a.name).join(", ");
+        const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
+        const div = document.createElement("div");
+        div.className = "list-item";
+        div.innerHTML = `
+          <div class="item-main">
+            <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
+            <div class="item-sub">${escapeHtml(artists)}</div>
+          </div>
+          <div class="item-actions">
+            <button class="secondary info-btn">Details</button>
+            <button class="secondary radio-btn">Radio</button>
+            <button class="secondary add-btn">+ Add</button>
+            <button class="secondary play-btn">Play</button>
+          </div>
+        `;
+        div.querySelector(".item-main").onclick = () => playTrackList(recentlyPlayedTracks, index);
+        div.querySelector(".play-btn").onclick = () => playTrackList(recentlyPlayedTracks, index);
+        div.querySelector(".info-btn").onclick = (e) => {
+          e.stopPropagation();
+          openSongDetails(track);
+        };
+        div.querySelector(".radio-btn").onclick = (e) => {
+          e.stopPropagation();
+          openRadioFromSong(track, primaryArtist);
+        };
+        div.querySelector(".add-btn").onclick = (e) => {
+          e.stopPropagation();
+          openAddToPlaylistModal(track);
+        };
+        container.appendChild(div);
+      });
+    }
+
+    function clearRecentTracks() {
+      recentlyPlayedTracks = [];
+      saveRecentTracksToStorage();
+      renderRecentTracks();
+      setStatus("Cleared recently played history");
+    }
+
+    function indexTracks(tracks) {
+      (tracks || []).forEach((t) => {
+        if (t && t.uri) {
+          const existing = trackLookupByUri.get(t.uri);
+          trackLookupByUri.set(t.uri, existing ? { ...existing, ...t } : t);
+        }
+      });
+    }
 
     function isCleanTrack(track) {
       return Boolean(track && track.uri && track.explicit !== true);
+    }
+
+    function formatDuration(ms) {
+      if (typeof ms !== "number" || Number.isNaN(ms) || ms <= 0) return "—";
+      const totalSec = Math.floor(ms / 1000);
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${mins}:${String(secs).padStart(2, "0")}`;
     }
 
     function setStatus(text) {
@@ -608,10 +829,190 @@
       return json;
     }
 
+    async function openDevicesModal() {
+      clearError();
+      const bodyEl = document.getElementById("devices-body");
+      bodyEl.innerHTML = "<div class='status'>Checking available Spotify Connect devices...</div>";
+      document.getElementById("devices-modal").style.display = "flex";
+
+      try {
+        const data = await spotifyFetch("/me/player/devices");
+        const devices = (data && data.devices) || [];
+        bodyEl.innerHTML = "";
+
+        if (deviceId) {
+          const localRow = document.createElement("div");
+          localRow.className = "list-item";
+          const isLocalSelected = !targetPlaybackDeviceId || targetPlaybackDeviceId === deviceId;
+          localRow.innerHTML = `
+            <div class="item-main">
+              <div class="item-title">This Phone Browser (Clean Web Player)</div>
+              <div class="item-sub">${isLocalSelected ? "Selected for playback" : "Tap to use phone"}</div>
+            </div>
+            <button class="${isLocalSelected ? "active-toggle" : "secondary"}">${isLocalSelected ? "Active" : "Use"}</button>
+          `;
+          localRow.onclick = () => transferPlaybackToDevice(deviceId, "This Phone Browser");
+          bodyEl.appendChild(localRow);
+        }
+
+        const remoteDevices = devices.filter((d) => d && d.id && d.id !== deviceId);
+        if (remoteDevices.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "status";
+          empty.textContent = "No other Spotify Connect speakers detected on this account right now.";
+          bodyEl.appendChild(empty);
+          return;
+        }
+
+        remoteDevices.forEach((dev) => {
+          const isSelected = targetPlaybackDeviceId === dev.id || (!deviceId && dev.is_active);
+          const row = document.createElement("div");
+          row.className = "list-item";
+          row.innerHTML = `
+            <div class="item-main">
+              <div class="item-title">${escapeHtml(dev.name || "Speaker")}</div>
+              <div class="item-sub">${escapeHtml(dev.type || "Device")}${dev.is_active ? " • Playing" : ""}</div>
+            </div>
+            <button class="${isSelected ? "active-toggle" : "secondary"}">${isSelected ? "Selected" : "Cast / Send"}</button>
+          `;
+          row.onclick = () => transferPlaybackToDevice(dev.id, dev.name || "Speaker");
+          bodyEl.appendChild(row);
+        });
+      } catch (err) {
+        bodyEl.innerHTML = "";
+        closeDevicesModal();
+        showError("Could not load devices: " + err.message);
+      }
+    }
+
+    function closeDevicesModal() {
+      document.getElementById("devices-modal").style.display = "none";
+    }
+
+    async function transferPlaybackToDevice(newDeviceId, label) {
+      closeDevicesModal();
+      clearError();
+      try {
+        await spotifyFetch("/me/player", {
+          method: "PUT",
+          body: JSON.stringify({
+            device_ids: [newDeviceId],
+            play: !isPaused,
+          }),
+        });
+        targetPlaybackDeviceId = newDeviceId;
+        setStatus(`Playback target set to: ${label}`);
+      } catch (err) {
+        showError("Could not transfer playback: " + err.message);
+      }
+    }
+
+    function renderNextThreeSongs(state) {
+      const listEl = document.getElementById("up-next-list");
+      const sdkNext = (state && state.track_window && Array.isArray(state.track_window.next_tracks))
+        ? state.track_window.next_tracks.filter(Boolean)
+        : [];
+
+      let upcoming = [];
+      if (sdkNext.length > 0) {
+        upcoming = sdkNext.slice(0, 3).map((t) => ({
+          name: t.name || "Untitled Track",
+          artists: (t.artists || []).map((a) => a.name).join(", "),
+        }));
+      } else {
+        const currentUri = state && state.track_window && state.track_window.current_track
+          ? state.track_window.current_track.uri
+          : null;
+        const sourceList = curatedStationTracks.length > 0 ? curatedStationTracks : activeQueueTracks;
+        if (sourceList && sourceList.length > 0) {
+          const curIdx = currentUri ? sourceList.findIndex((t) => (typeof t === "string" ? t : t.uri) === currentUri) : -1;
+          const start = curIdx >= 0 ? curIdx + 1 : 0;
+          upcoming = sourceList.slice(start, start + 3).map((item) => {
+            if (typeof item === "string") {
+              const known = trackLookupByUri.get(item);
+              return {
+                name: known?.name || item,
+                artists: (known?.artists || []).map((a) => a.name).join(", "),
+              };
+            }
+            return {
+              name: item.name || "Untitled Track",
+              artists: (item.artists || []).map((a) => a.name).join(", "),
+            };
+          });
+        }
+      }
+
+      if (upcoming.length === 0) {
+        listEl.innerHTML = `<div class="up-next-item">No upcoming tracks queued yet</div>`;
+        return;
+      }
+
+      listEl.innerHTML = upcoming
+        .map((trk, idx) => {
+          const line = trk.artists ? `${trk.name} — ${trk.artists}` : trk.name;
+          return `<div class="up-next-item">${idx + 1}. ${escapeHtml(line)}</div>`;
+        })
+        .join("");
+    }
+
+    function openSongDetails(track) {
+      if (!track) return;
+      const full = trackLookupByUri.get(track.uri) || track;
+      const artists = (full.artists || []).map((a) => a.name).join(", ") || "—";
+      const albumName = full.album?.name || "—";
+      const releaseDate = full.album?.release_date || "—";
+      const duration = formatDuration(full.duration_ms);
+      const trackNum = typeof full.track_number === "number" ? String(full.track_number) : "—";
+      const explicitLabel = full.explicit === true ? "Explicit" : "Clean";
+      const uriLabel = full.uri || "—";
+
+      const rows = [
+        ["Song Title", full.name || "Untitled Track"],
+        ["Artist(s)", artists],
+        ["Album", albumName],
+        ["Release Date", releaseDate],
+        ["Duration", duration],
+        ["Track #", trackNum],
+        ["Content Rating", explicitLabel],
+        ["Spotify URI", uriLabel],
+      ];
+
+      document.getElementById("details-body").innerHTML = rows
+        .map(
+          ([k, v]) => `
+            <div class="detail-row">
+              <div class="detail-key">${escapeHtml(k)}</div>
+              <div class="detail-val">${escapeHtml(v)}</div>
+            </div>`
+        )
+        .join("");
+
+      document.getElementById("details-modal").style.display = "flex";
+    }
+
+    function closeDetailsModal() {
+      document.getElementById("details-modal").style.display = "none";
+    }
+
     function updateShuffleButton() {
       const btn = document.getElementById("shuffle-btn");
       btn.textContent = shuffleEnabled ? "Shuffle: On" : "Shuffle: Off";
       btn.className = shuffleEnabled ? "active-toggle" : "secondary";
+    }
+
+    function updateRepeatButton() {
+      const btn = document.getElementById("repeat-btn");
+      if (repeatMode === "track") {
+        btn.textContent = "Repeat: Song";
+        btn.className = "active-toggle";
+      } else if (repeatMode === "context") {
+        btn.textContent = "Repeat: All";
+        btn.className = "active-toggle";
+      } else {
+        btn.textContent = "Repeat: Off";
+        btn.className = "secondary";
+      }
     }
 
     function updateAutoExtendButton() {
@@ -620,8 +1021,27 @@
       btn.className = autoExtendEnabled ? "active-toggle" : "secondary";
     }
 
+    function updateMuteButton() {
+      const btn = document.getElementById("mute-btn");
+      btn.textContent = isMuted ? "Unmute" : "Mute";
+      btn.className = isMuted ? "active-toggle" : "secondary";
+    }
+
+    async function toggleMute() {
+      if (!player) return;
+      try {
+        isMuted = !isMuted;
+        await player.setVolume(isMuted ? 0 : 0.85);
+        updateMuteButton();
+      } catch (err) {
+        showError("Could not change volume: " + err.message);
+      }
+    }
+
     async function syncShuffleState(state) {
-      await spotifyFetch(`/me/player/shuffle?state=${state}&device_id=${deviceId}`, {
+      const activeDev = getActiveTargetDeviceId();
+      const query = activeDev ? `?state=${state}&device_id=${activeDev}` : `?state=${state}`;
+      await spotifyFetch(`/me/player/shuffle${query}`, {
         method: "PUT",
       });
       shuffleEnabled = state;
@@ -631,7 +1051,7 @@
     async function toggleShuffle() {
       clearError();
       const nextState = !shuffleEnabled;
-      if (!deviceId) {
+      if (!getActiveTargetDeviceId()) {
         shuffleEnabled = nextState;
         updateShuffleButton();
         return;
@@ -643,10 +1063,64 @@
       }
     }
 
+    async function toggleRepeatMode() {
+      clearError();
+      const order = ["off", "context", "track"];
+      const nextMode = order[(order.indexOf(repeatMode) + 1) % order.length];
+      repeatMode = nextMode;
+      updateRepeatButton();
+
+      const activeDev = getActiveTargetDeviceId();
+      if (!activeDev) return;
+      try {
+        await spotifyFetch(`/me/player/repeat?state=${nextMode}&device_id=${activeDev}`, {
+          method: "PUT",
+        });
+      } catch (err) {
+        showError("Could not update repeat mode: " + err.message);
+      }
+    }
+
     function toggleAutoExtend() {
       autoExtendEnabled = !autoExtendEnabled;
       updateAutoExtendButton();
       setStatus(autoExtendEnabled ? "Auto-Mix enabled: stations will keep curating ahead" : "Auto-Mix paused");
+    }
+
+    async function createNewPlaylist() {
+      clearError();
+      const name = prompt("Enter a name for the new playlist:");
+      if (!name || !name.trim()) return;
+
+      if (!currentUserId) {
+        try {
+          const profile = await spotifyFetch("/me");
+          currentUserId = profile && profile.id;
+        } catch (err) {
+          showError("Could not verify account ID: " + err.message);
+          return;
+        }
+      }
+      if (!currentUserId) {
+        showError("Missing Spotify user ID.");
+        return;
+      }
+
+      try {
+        await spotifyFetch(`/users/${encodeURIComponent(currentUserId)}/playlists`, {
+          method: "POST",
+          body: JSON.stringify({
+            name: name.trim(),
+            public: false,
+            description: "Created in Audio-Only Player",
+          }),
+        });
+        cachedPlaylists = [];
+        setStatus(`Created playlist "${name.trim()}"`);
+        await loadPlaylists();
+      } catch (err) {
+        showError("Could not create playlist: " + err.message);
+      }
     }
 
     async function fetchUserPlaylists() {
@@ -664,6 +1138,7 @@
       document.getElementById("section-title").textContent = "Your Playlists";
       document.getElementById("back-btn").style.display = "none";
       document.getElementById("refresh-btn").style.display = "inline-block";
+      document.getElementById("new-playlist-btn").style.display = "inline-block";
       const container = document.getElementById("list-container");
       container.innerHTML = "<div class='status'>Loading playlists...</div>";
 
@@ -683,7 +1158,7 @@
           container.innerHTML = `
             <div class="status" style="line-height:1.5;">
               No playlists found on <strong>${escapeHtml(profile?.email || "this account")}</strong>.<br/>
-              Create or save a playlist in Spotify on this account, then tap <strong>Refresh</strong>.
+              Tap <strong>+ New Playlist</strong> or create one in Spotify, then tap <strong>Refresh</strong>.
             </div>`;
           return;
         }
@@ -724,6 +1199,7 @@
       document.getElementById("section-title").textContent = playlistName;
       document.getElementById("back-btn").style.display = "inline-block";
       document.getElementById("refresh-btn").style.display = "none";
+      document.getElementById("new-playlist-btn").style.display = "none";
       const container = document.getElementById("list-container");
       container.innerHTML = "<div class='status'>Loading tracks...</div>";
 
@@ -741,6 +1217,7 @@
           .filter((track) => track && track.uri);
 
         currentPlaylistTracks = playableTracks;
+        indexTracks(playableTracks);
 
         container.innerHTML = "";
 
@@ -779,12 +1256,17 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
+              <button class="secondary info-btn">Details</button>
               <button class="secondary radio-btn">Radio</button>
               <button class="danger">Remove</button>
             </div>
           `;
           div.querySelector(".item-main").onclick = () =>
             playPlaylistCollection(playlistUri, playableTracks, index, shuffleEnabled);
+          div.querySelector(".info-btn").onclick = (e) => {
+            e.stopPropagation();
+            openSongDetails(track);
+          };
           div.querySelector(".radio-btn").onclick = (e) => {
             e.stopPropagation();
             openRadioFromSong(track, primaryArtist);
@@ -877,8 +1359,9 @@
 
     async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffle) {
       clearError();
-      if (!deviceId) {
-        showError("Audio player is not ready yet (deviceId is still null). Check the status line above or tap Retry Audio.");
+      const activeDev = getActiveTargetDeviceId();
+      if (!activeDev) {
+        showError("Audio player is not ready yet. Check the status line above or tap Retry Audio.");
         return;
       }
       try {
@@ -891,24 +1374,33 @@
           // Ignore shuffle endpoint quirks if playback still proceeds
         }
 
+        const endpoint = `/me/player/play?device_id=${activeDev}`;
         if (useShuffle && tracks && tracks.length > 1) {
-          const uris = tracks.map((t) => t.uri);
-          for (let i = uris.length - 1; i > 0; i--) {
+          const orderedTracks = tracks.slice();
+          for (let i = orderedTracks.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
-            [uris[i], uris[j]] = [uris[j], uris[i]];
+            [orderedTracks[i], orderedTracks[j]] = [orderedTracks[j], orderedTracks[i]];
           }
-          activeQueueUris = uris;
-          await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
+          activeQueueTracks = orderedTracks;
+          indexTracks(orderedTracks);
+          if (orderedTracks[0]) recordRecentlyPlayed(orderedTracks[0]);
+          renderNextThreeSongs(null);
+          await spotifyFetch(endpoint, {
             method: "PUT",
-            body: JSON.stringify({ uris }),
+            body: JSON.stringify({ uris: orderedTracks.map((t) => t.uri) }),
           });
         } else {
-          activeQueueUris = (tracks || []).map((t) => t.uri);
-          await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
+          const safeList = tracks || [];
+          const idx = startIndex || 0;
+          activeQueueTracks = safeList.slice(idx);
+          indexTracks(safeList);
+          if (safeList[idx]) recordRecentlyPlayed(safeList[idx]);
+          renderNextThreeSongs(null);
+          await spotifyFetch(endpoint, {
             method: "PUT",
             body: JSON.stringify({
               context_uri: playlistUri,
-              offset: { position: startIndex || 0 },
+              offset: { position: idx },
             }),
           });
         }
@@ -933,6 +1425,7 @@
         const rawTracks = (data && data.tracks && data.tracks.items) || [];
         const cleanTracks = rawTracks.filter(isCleanTrack);
         const hiddenCount = rawTracks.length - cleanTracks.length;
+        indexTracks(cleanTracks);
         resultsEl.innerHTML = "";
 
         if (cleanTracks.length === 0) {
@@ -948,8 +1441,6 @@
           resultsEl.appendChild(noteDiv);
         }
 
-        const trackUris = cleanTracks.map((t) => t.uri);
-
         cleanTracks.forEach((track, index) => {
           const artists = (track.artists || []).map((a) => a.name).join(", ");
           const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
@@ -961,13 +1452,18 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
+              <button class="secondary info-btn">Details</button>
               <button class="secondary radio-btn">Radio</button>
               <button class="secondary add-btn">+ Add</button>
               <button class="secondary play-btn">Play</button>
             </div>
           `;
-          div.querySelector(".item-main").onclick = () => playTrackList(trackUris, index);
-          div.querySelector(".play-btn").onclick = () => playTrackList(trackUris, index);
+          div.querySelector(".item-main").onclick = () => playTrackList(cleanTracks, index);
+          div.querySelector(".play-btn").onclick = () => playTrackList(cleanTracks, index);
+          div.querySelector(".info-btn").onclick = (e) => {
+            e.stopPropagation();
+            openSongDetails(track);
+          };
           div.querySelector(".add-btn").onclick = (e) => {
             e.stopPropagation();
             openAddToPlaylistModal(track);
@@ -1011,14 +1507,13 @@
         return;
       }
 
+      indexTracks(curatedStationTracks);
       controlsEl.style.display = "flex";
 
       const headerDiv = document.createElement("div");
       headerDiv.className = "status";
       headerDiv.innerHTML = `Station: <strong>${escapeHtml(curatedStationTitle)}</strong> (${curatedStationTracks.length} clean tracks)`;
       resultsEl.appendChild(headerDiv);
-
-      const uris = curatedStationTracks.map((t) => t.uri);
 
       curatedStationTracks.forEach((track, index) => {
         const artists = (track.artists || []).map((a) => a.name).join(", ");
@@ -1030,12 +1525,17 @@
             <div class="item-sub">${escapeHtml(artists)}</div>
           </div>
           <div class="item-actions">
+            <button class="secondary info-btn">Details</button>
             <button class="secondary add-btn">+ Add</button>
             <button class="secondary play-btn">Play</button>
           </div>
         `;
-        div.querySelector(".item-main").onclick = () => playTrackList(uris, index);
-        div.querySelector(".play-btn").onclick = () => playTrackList(uris, index);
+        div.querySelector(".item-main").onclick = () => playTrackList(curatedStationTracks, index);
+        div.querySelector(".play-btn").onclick = () => playTrackList(curatedStationTracks, index);
+        div.querySelector(".info-btn").onclick = (e) => {
+          e.stopPropagation();
+          openSongDetails(track);
+        };
         div.querySelector(".add-btn").onclick = (e) => {
           e.stopPropagation();
           openAddToPlaylistModal(track);
@@ -1151,22 +1651,25 @@
           });
         });
 
+        const activeDev = getActiveTargetDeviceId();
         if (newlyAdded.length > 0) {
+          indexTracks(newlyAdded);
           if (document.getElementById("radio-view").style.display !== "none") {
             renderRadioStationList();
           }
           setStatus(`Added ${newlyAdded.length} clean songs (${curatedStationTracks.length} total in station)`);
 
-          if (appendAndPlayRemaining && deviceId) {
+          if (appendAndPlayRemaining && activeDev) {
             const currentUri = player ? (await player.getCurrentState())?.track_window?.current_track?.uri : null;
             const currentIdx = currentUri ? curatedStationTracks.findIndex((t) => t.uri === currentUri) : 0;
             const startPos = Math.max(0, currentIdx);
-            const updatedUris = curatedStationTracks.map((t) => t.uri);
-            activeQueueUris = updatedUris;
-            await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
+            const updatedTracks = curatedStationTracks.slice();
+            activeQueueTracks = updatedTracks;
+            renderNextThreeSongs(player ? await player.getCurrentState() : null);
+            await spotifyFetch(`/me/player/play?device_id=${activeDev}`, {
               method: "PUT",
               body: JSON.stringify({
-                uris: updatedUris,
+                uris: updatedTracks.map((t) => t.uri),
                 offset: { position: startPos },
               }),
             });
@@ -1222,19 +1725,42 @@
       }
     }
 
-    async function playTrackList(uris, offsetIndex) {
+    async function playTrackList(tracksOrUris, offsetIndex) {
       clearError();
-      if (!deviceId) {
-        showError("Audio player is not ready yet (deviceId is still null). Check the status line above or tap Retry Audio.");
+      const activeDev = getActiveTargetDeviceId();
+      if (!activeDev) {
+        showError("Audio player is not ready yet. Check the status line above or tap Retry Audio.");
         return;
       }
       try {
-        activeQueueUris = uris.slice();
-        await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
+        const normalized = (tracksOrUris || []).map((item) =>
+          typeof item === "string" ? (trackLookupByUri.get(item) || { uri: item }) : item
+        );
+        indexTracks(normalized);
+        activeQueueTracks = normalized;
+        const startIdx = offsetIndex || 0;
+        const uris = normalized.map((t) => t.uri).filter(Boolean);
+
+        if (normalized[startIdx]) {
+          recordRecentlyPlayed(normalized[startIdx]);
+        }
+
+        const nextPreview = normalized.slice(startIdx + 1, startIdx + 4);
+        if (nextPreview.length > 0) {
+          document.getElementById("up-next-list").innerHTML = nextPreview
+            .map((trk, idx) => {
+              const art = (trk.artists || []).map((a) => a.name).join(", ");
+              const label = art ? `${trk.name} — ${art}` : (trk.name || "Untitled Track");
+              return `<div class="up-next-item">${idx + 1}. ${escapeHtml(label)}</div>`;
+            })
+            .join("");
+        }
+
+        await spotifyFetch(`/me/player/play?device_id=${activeDev}`, {
           method: "PUT",
           body: JSON.stringify({
             uris,
-            offset: { position: offsetIndex || 0 },
+            offset: { position: startIdx },
           }),
         });
       } catch (err) {
@@ -1247,22 +1773,29 @@
       const playlistsTab = document.getElementById("tab-playlists-btn");
       const searchTab = document.getElementById("tab-search-btn");
       const radioTab = document.getElementById("tab-radio-btn");
+      const recentTab = document.getElementById("tab-recent-btn");
+
       const playlistsView = document.getElementById("playlists-view");
       const searchView = document.getElementById("search-view");
       const radioView = document.getElementById("radio-view");
+      const recentView = document.getElementById("recent-view");
 
       playlistsTab.className = tabName === "playlists" ? "active-toggle" : "secondary";
       searchTab.className = tabName === "search" ? "active-toggle" : "secondary";
       radioTab.className = tabName === "radio" ? "active-toggle" : "secondary";
+      recentTab.className = tabName === "recent" ? "active-toggle" : "secondary";
 
       playlistsView.style.display = tabName === "playlists" ? "block" : "none";
       searchView.style.display = tabName === "search" ? "block" : "none";
       radioView.style.display = tabName === "radio" ? "block" : "none";
+      recentView.style.display = tabName === "recent" ? "block" : "none";
 
       if (tabName === "search") {
         document.getElementById("search-input").focus();
       } else if (tabName === "radio") {
         document.getElementById("radio-input").focus();
+      } else if (tabName === "recent") {
+        renderRecentTracks();
       }
     }
 
@@ -1303,11 +1836,14 @@
             const freshToken = await getValidToken();
             cb(freshToken);
           },
-          volume: 0.85,
+          volume: isMuted ? 0 : 0.85,
         });
 
         player.addListener("ready", ({ device_id }) => {
           deviceId = device_id;
+          if (!targetPlaybackDeviceId) {
+            targetPlaybackDeviceId = device_id;
+          }
           isConnectingPlayer = false;
           document.getElementById("retry-audio-btn").style.display = "none";
           setStatus("Step 3/3: Ready to play");
@@ -1325,14 +1861,23 @@
           if (!state) return;
           isPaused = state.paused;
           shuffleEnabled = Boolean(state.shuffle);
+          if (state.repeat_mode === 0) repeatMode = "off";
+          else if (state.repeat_mode === 1) repeatMode = "context";
+          else if (state.repeat_mode === 2) repeatMode = "track";
+
           updateShuffleButton();
+          updateRepeatButton();
           document.getElementById("play-pause-btn").textContent = isPaused ? "Play" : "Pause";
           const current = state.track_window.current_track;
           if (current) {
+            indexTracks([current, ...(state.track_window.next_tracks || [])]);
+            recordRecentlyPlayed(current);
             document.getElementById("track-name").textContent = current.name;
             document.getElementById("track-artist").textContent = (current.artists || [])
               .map((a) => a.name)
               .join(", ");
+
+            renderNextThreeSongs(state);
 
             if (autoExtendEnabled && curatedStationTracks.length > 0 && current.uri) {
               const idx = curatedStationTracks.findIndex((t) => t.uri === current.uri);
@@ -1374,16 +1919,30 @@
 
     // --- UI Event Wiring ---
     document.getElementById("login-btn").onclick = redirectToSpotifyAuth;
+    document.getElementById("devices-btn").onclick = openDevicesModal;
+    document.getElementById("close-devices-btn").onclick = closeDevicesModal;
+    document.getElementById("devices-modal").onclick = (e) => {
+      if (e.target.id === "devices-modal") closeDevicesModal();
+    };
     document.getElementById("tab-playlists-btn").onclick = () => setActiveTab("playlists");
     document.getElementById("tab-search-btn").onclick = () => setActiveTab("search");
     document.getElementById("tab-radio-btn").onclick = () => setActiveTab("radio");
+    document.getElementById("tab-recent-btn").onclick = () => setActiveTab("recent");
+    document.getElementById("clear-recent-btn").onclick = clearRecentTracks;
+    document.getElementById("new-playlist-btn").onclick = createNewPlaylist;
     document.getElementById("back-btn").onclick = loadPlaylists;
     document.getElementById("refresh-btn").onclick = loadPlaylists;
     document.getElementById("auto-extend-btn").onclick = toggleAutoExtend;
     document.getElementById("shuffle-btn").onclick = toggleShuffle;
+    document.getElementById("repeat-btn").onclick = toggleRepeatMode;
+    document.getElementById("mute-btn").onclick = toggleMute;
     document.getElementById("close-modal-btn").onclick = closePlaylistModal;
     document.getElementById("playlist-modal").onclick = (e) => {
       if (e.target.id === "playlist-modal") closePlaylistModal();
+    };
+    document.getElementById("close-details-btn").onclick = closeDetailsModal;
+    document.getElementById("details-modal").onclick = (e) => {
+      if (e.target.id === "details-modal") closeDetailsModal();
     };
     document.getElementById("search-form").onsubmit = (e) => {
       e.preventDefault();
@@ -1402,7 +1961,7 @@
     });
     document.getElementById("play-station-btn").onclick = () => {
       if (curatedStationTracks.length) {
-        playTrackList(curatedStationTracks.map((t) => t.uri), 0);
+        playTrackList(curatedStationTracks, 0);
       }
     };
     document.getElementById("more-station-btn").onclick = () => extendCuratedStation(false);
@@ -1438,6 +1997,7 @@
         document.getElementById("login-screen").style.display = "none";
         document.getElementById("app").style.display = "block";
         document.getElementById("logout-btn").style.display = "inline-block";
+        document.getElementById("devices-btn").style.display = "inline-block";
 
         if (typeof Spotify !== "undefined" && Spotify.Player) {
           initSpotifyPlayer();

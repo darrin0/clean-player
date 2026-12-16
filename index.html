@@ -371,8 +371,8 @@
         const data = await spotifyFetch("/me/playlists?limit=50");
         container.innerHTML = "";
 
-        const items = (data && data.items) || [];
-        if (items.length === 0) {
+        const playlists = (data && data.items) || [];
+        if (playlists.length === 0) {
           container.innerHTML = `
             <div class="status" style="line-height:1.5;">
               No playlists found on <strong>${escapeHtml(profile?.email || "this account")}</strong>.<br/>
@@ -381,11 +381,14 @@
           return;
         }
 
-        items.forEach((pl) => {
+        playlists.forEach((pl) => {
           if (!pl || !pl.name) return;
-          const trackCount = (pl.tracks && typeof pl.tracks.total === "number")
-            ? `${pl.tracks.total} tracks`
+          // Supports both Spotify's updated `items` metadata and legacy `tracks` metadata
+          const trackObj = pl.items || pl.tracks;
+          const trackCount = (trackObj && typeof trackObj.total === "number")
+            ? `${trackObj.total} tracks`
             : "Playlist";
+
           const div = document.createElement("div");
           div.className = "list-item";
           div.innerHTML = `
@@ -419,12 +422,19 @@
         playAllBtn.style.width = "100%";
         playAllBtn.onclick = () => startPlayback({ context_uri: playlistUri });
 
-        const data = await spotifyFetch(`/playlists/${playlistId}/tracks?limit=100`);
+        // Fetch using Spotify's updated /items endpoint, falling back to /tracks if needed
+        let data;
+        try {
+          data = await spotifyFetch(`/playlists/${playlistId}/items?limit=100`);
+        } catch (primaryErr) {
+          data = await spotifyFetch(`/playlists/${playlistId}/tracks?limit=100`);
+        }
+
         container.innerHTML = "";
         container.appendChild(playAllBtn);
 
-        const items = (data && data.items) || [];
-        if (items.length === 0) {
+        const entries = (data && data.items) || [];
+        if (entries.length === 0) {
           const emptyMsg = document.createElement("div");
           emptyMsg.className = "status";
           emptyMsg.textContent = "This playlist has no tracks yet.";
@@ -432,8 +442,9 @@
           return;
         }
 
-        items.forEach((entry, index) => {
-          const track = entry.track;
+        entries.forEach((entry, index) => {
+          // Supports both updated `entry.item` and legacy `entry.track`
+          const track = entry.item || entry.track;
           if (!track || !track.uri) return;
           const artists = (track.artists || []).map((a) => a.name).join(", ");
           const div = document.createElement("div");

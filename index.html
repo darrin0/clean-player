@@ -357,6 +357,7 @@
     ].join(" ");
 
     let accessToken = null;
+    let currentUserId = null;
     let deviceId = null;
     let player = null;
     let isPaused = true;
@@ -524,7 +525,7 @@
       if (!res.ok) {
         const apiMsg = json?.error?.message || res.statusText || "Unknown API error";
         if (res.status === 403) {
-          throw new Error(`403 Forbidden (${apiMsg}). Tap Log Out and sign back in to refresh permissions, or check Developer Dashboard > User Management.`);
+          throw new Error(`403 Forbidden (${apiMsg}). Verify you own or collaborate on this playlist, the account is in Developer Dashboard > User Management, and you logged out/in after scope updates.`);
         }
         throw new Error(`HTTP ${res.status}: ${apiMsg}`);
       }
@@ -580,6 +581,9 @@
 
       try {
         const profile = await spotifyFetch("/me");
+        if (profile && profile.id) {
+          currentUserId = profile.id;
+        }
         if (profile && profile.email) {
           document.getElementById("section-title").textContent = `Playlists (${profile.email})`;
         }
@@ -713,12 +717,16 @@
 
       try {
         const playlists = cachedPlaylists.length > 0 ? cachedPlaylists : await fetchUserPlaylists();
+        const editablePlaylists = currentUserId
+          ? playlists.filter((pl) => pl.collaborative || (pl.owner && pl.owner.id === currentUserId))
+          : playlists;
+
         listEl.innerHTML = "";
-        if (playlists.length === 0) {
-          listEl.innerHTML = "<div class='status'>No playlists found on this account.</div>";
+        if (editablePlaylists.length === 0) {
+          listEl.innerHTML = "<div class='status'>No editable playlists owned by this account were found.</div>";
           return;
         }
-        playlists.forEach((pl) => {
+        editablePlaylists.forEach((pl) => {
           const row = document.createElement("div");
           row.className = "list-item";
           row.innerHTML = `
@@ -746,7 +754,7 @@
       closePlaylistModal();
       clearError();
       try {
-        await spotifyFetch(`/playlists/${playlistId}/tracks`, {
+        await spotifyFetch(`/playlists/${playlistId}/items`, {
           method: "POST",
           body: JSON.stringify({ uris: [trackUri] }),
         });
@@ -762,10 +770,10 @@
     async function removeTrackFromPlaylist(playlistId, trackUri, trackTitle) {
       clearError();
       try {
-        await spotifyFetch(`/playlists/${playlistId}/tracks`, {
+        await spotifyFetch(`/playlists/${playlistId}/items`, {
           method: "DELETE",
           body: JSON.stringify({
-            tracks: [{ uri: trackUri }],
+            items: [{ uri: trackUri }],
           }),
         });
         setStatus(`Removed "${trackTitle}" from playlist`);

@@ -19,6 +19,9 @@
       --error-bg: #3b1818;
       --error-border: #8c2d2d;
       --error-text: #ffb4b4;
+      --danger-bg: #3a1a1a;
+      --danger-border: #7a2e2e;
+      --danger-text: #ff9e9e;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -56,6 +59,13 @@
       border: 1px solid var(--border);
       padding: 8px 14px;
       font-size: 0.85rem;
+    }
+    button.danger {
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      border: 1px solid var(--danger-border);
+      padding: 7px 12px;
+      font-size: 0.8rem;
     }
     button.active-toggle {
       background: var(--accent);
@@ -144,11 +154,64 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
+    }
+    .item-main {
+      flex: 1;
+      min-width: 0;
       cursor: pointer;
     }
-    .list-item:active { background: var(--surface-hover); }
-    .item-title { font-weight: 600; font-size: 1rem; margin-bottom: 4px; }
-    .item-sub { font-size: 0.82rem; color: var(--muted); }
+    .item-main:active { opacity: 0.8; }
+    .item-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .item-title {
+      font-weight: 600;
+      font-size: 1rem;
+      margin-bottom: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .item-sub {
+      font-size: 0.82rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-card {
+      background: #1b1b1b;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 380px;
+      max-height: 75vh;
+      overflow-y: auto;
+      padding: 16px;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-title { font-size: 1rem; font-weight: 700; }
     .player-bar {
       position: fixed;
       bottom: 0;
@@ -160,6 +223,7 @@
       display: none;
       flex-direction: column;
       gap: 12px;
+      z-index: 20;
     }
     .now-playing {
       text-align: center;
@@ -241,6 +305,16 @@
     </div>
   </main>
 
+  <div id="playlist-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div id="modal-song-label" class="modal-title">Add to Playlist</div>
+        <button id="close-modal-btn" class="secondary">Close</button>
+      </div>
+      <div id="modal-playlist-list"></div>
+    </div>
+  </div>
+
   <div id="player-bar" class="player-bar">
     <div class="now-playing">
       <div id="track-name" class="now-title">Select a playlist or song to start</div>
@@ -276,6 +350,8 @@
       "user-read-private",
       "playlist-read-private",
       "playlist-read-collaborative",
+      "playlist-modify-public",
+      "playlist-modify-private",
       "user-modify-playback-state",
       "user-read-playback-state"
     ].join(" ");
@@ -286,8 +362,12 @@
     let isPaused = true;
     let shuffleEnabled = false;
     let isConnectingPlayer = false;
+    let currentPlaylistId = null;
+    let currentPlaylistName = "";
     let currentPlaylistUri = null;
     let currentPlaylistTracks = [];
+    let cachedPlaylists = [];
+    let pendingAddTrack = null;
 
     function setStatus(text) {
       const el = document.getElementById("status");
@@ -438,14 +518,13 @@
           if (!res.ok) {
             throw new Error(`HTTP ${res.status}: ${text.slice(0, 120)}`);
           }
-          // Spotify sometimes returns a plain string/token on HTTP 200 endpoints like /me/player/shuffle
           return text;
         }
       }
       if (!res.ok) {
         const apiMsg = json?.error?.message || res.statusText || "Unknown API error";
         if (res.status === 403) {
-          throw new Error(`403 Forbidden (${apiMsg}). Check that this Spotify email is added in Developer Dashboard > User Management, then Log Out and sign back in.`);
+          throw new Error(`403 Forbidden (${apiMsg}). Tap Log Out and sign back in to refresh permissions, or check Developer Dashboard > User Management.`);
         }
         throw new Error(`HTTP ${res.status}: ${apiMsg}`);
       }
@@ -481,8 +560,16 @@
       }
     }
 
+    async function fetchUserPlaylists() {
+      const data = await spotifyFetch("/me/playlists?limit=50");
+      cachedPlaylists = ((data && data.items) || []).filter((pl) => pl && pl.id && pl.name);
+      return cachedPlaylists;
+    }
+
     async function loadPlaylists() {
       clearError();
+      currentPlaylistId = null;
+      currentPlaylistName = "";
       currentPlaylistUri = null;
       currentPlaylistTracks = [];
       document.getElementById("section-title").textContent = "Your Playlists";
@@ -497,10 +584,9 @@
           document.getElementById("section-title").textContent = `Playlists (${profile.email})`;
         }
 
-        const data = await spotifyFetch("/me/playlists?limit=50");
+        const playlists = await fetchUserPlaylists();
         container.innerHTML = "";
 
-        const playlists = (data && data.items) || [];
         if (playlists.length === 0) {
           container.innerHTML = `
             <div class="status" style="line-height:1.5;">
@@ -511,7 +597,6 @@
         }
 
         playlists.forEach((pl) => {
-          if (!pl || !pl.name) return;
           const trackObj = pl.items || pl.tracks;
           const trackCount = (trackObj && typeof trackObj.total === "number")
             ? `${trackObj.total} tracks`
@@ -520,13 +605,16 @@
           const div = document.createElement("div");
           div.className = "list-item";
           div.innerHTML = `
-            <div>
+            <div class="item-main">
               <div class="item-title">${escapeHtml(pl.name)}</div>
               <div class="item-sub">${trackCount}</div>
             </div>
-            <button class="secondary">Open</button>
+            <div class="item-actions">
+              <button class="secondary">Open</button>
+            </div>
           `;
-          div.onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
+          div.querySelector(".item-main").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
+          div.querySelector("button").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
           container.appendChild(div);
         });
       } catch (err) {
@@ -537,6 +625,8 @@
 
     async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
       clearError();
+      currentPlaylistId = playlistId;
+      currentPlaylistName = playlistName;
       currentPlaylistUri = playlistUri;
       currentPlaylistTracks = [];
       document.getElementById("section-title").textContent = playlistName;
@@ -581,7 +671,7 @@
         if (playableTracks.length === 0) {
           const emptyMsg = document.createElement("div");
           emptyMsg.className = "status";
-          emptyMsg.textContent = "This playlist has no tracks yet.";
+          emptyMsg.textContent = "This playlist has no tracks yet. Search for songs to add some!";
           container.appendChild(emptyMsg);
           return;
         }
@@ -591,17 +681,97 @@
           const div = document.createElement("div");
           div.className = "list-item";
           div.innerHTML = `
-            <div>
+            <div class="item-main">
               <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
+            <div class="item-actions">
+              <button class="danger">Remove</button>
+            </div>
           `;
-          div.onclick = () => playPlaylistCollection(playlistUri, playableTracks, index, shuffleEnabled);
+          div.querySelector(".item-main").onclick = () =>
+            playPlaylistCollection(playlistUri, playableTracks, index, shuffleEnabled);
+          div.querySelector(".danger").onclick = (e) => {
+            e.stopPropagation();
+            removeTrackFromPlaylist(playlistId, track.uri, track.name || "this song");
+          };
           container.appendChild(div);
         });
       } catch (err) {
         container.innerHTML = "";
         showError("Could not load tracks: " + err.message);
+      }
+    }
+
+    async function openAddToPlaylistModal(track) {
+      clearError();
+      pendingAddTrack = track;
+      document.getElementById("modal-song-label").textContent = `Add "${track.name || "Song"}"`;
+      const listEl = document.getElementById("modal-playlist-list");
+      listEl.innerHTML = "<div class='status'>Loading playlists...</div>";
+      document.getElementById("playlist-modal").style.display = "flex";
+
+      try {
+        const playlists = cachedPlaylists.length > 0 ? cachedPlaylists : await fetchUserPlaylists();
+        listEl.innerHTML = "";
+        if (playlists.length === 0) {
+          listEl.innerHTML = "<div class='status'>No playlists found on this account.</div>";
+          return;
+        }
+        playlists.forEach((pl) => {
+          const row = document.createElement("div");
+          row.className = "list-item";
+          row.innerHTML = `
+            <div class="item-main">
+              <div class="item-title">${escapeHtml(pl.name)}</div>
+            </div>
+            <button class="secondary">Add</button>
+          `;
+          row.onclick = () => addTrackToPlaylist(pl.id, pl.name, track.uri);
+          listEl.appendChild(row);
+        });
+      } catch (err) {
+        listEl.innerHTML = "";
+        closePlaylistModal();
+        showError("Could not load playlists: " + err.message);
+      }
+    }
+
+    function closePlaylistModal() {
+      pendingAddTrack = null;
+      document.getElementById("playlist-modal").style.display = "none";
+    }
+
+    async function addTrackToPlaylist(playlistId, playlistName, trackUri) {
+      closePlaylistModal();
+      clearError();
+      try {
+        await spotifyFetch(`/playlists/${playlistId}/tracks`, {
+          method: "POST",
+          body: JSON.stringify({ uris: [trackUri] }),
+        });
+        setStatus(`Added song to "${playlistName}"`);
+        if (currentPlaylistId === playlistId) {
+          await loadPlaylistTracks(currentPlaylistId, currentPlaylistName, currentPlaylistUri);
+        }
+      } catch (err) {
+        showError("Could not add song to playlist: " + err.message);
+      }
+    }
+
+    async function removeTrackFromPlaylist(playlistId, trackUri, trackTitle) {
+      clearError();
+      try {
+        await spotifyFetch(`/playlists/${playlistId}/tracks`, {
+          method: "DELETE",
+          body: JSON.stringify({
+            tracks: [{ uri: trackUri }],
+          }),
+        });
+        setStatus(`Removed "${trackTitle}" from playlist`);
+        await loadPlaylistTracks(currentPlaylistId, currentPlaylistName, currentPlaylistUri);
+      } catch (err) {
+        showError("Could not remove song from playlist: " + err.message);
       }
     }
 
@@ -618,7 +788,7 @@
         try {
           await syncShuffleState(Boolean(useShuffle));
         } catch (shuffleErr) {
-          // Don't block playback if shuffle toggle endpoint complains
+          // Ignore shuffle endpoint quirks if playback still proceeds
         }
 
         if (useShuffle && tracks && tracks.length > 1) {
@@ -657,17 +827,7 @@
       resultsEl.innerHTML = "<div class='status'>Searching Spotify...</div>";
       try {
         const q = encodeURIComponent(trimmed);
-        let data;
-        try {
-          data = await spotifyFetch(`/search?q=${q}&type=track&limit=5`);
-        } catch (limitErr) {
-          if (String(limitErr.message).includes("Invalid limit")) {
-            data = await spotifyFetch(`/search?q=${q}&type=track`);
-          } else {
-            throw limitErr;
-          }
-        }
-
+        const data = await spotifyFetch(`/search?q=${q}&type=track`);
         const tracks = (data && data.tracks && data.tracks.items) || [];
         resultsEl.innerHTML = "";
 
@@ -684,13 +844,21 @@
           const div = document.createElement("div");
           div.className = "list-item";
           div.innerHTML = `
-            <div>
+            <div class="item-main">
               <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
-            <button class="secondary">Play</button>
+            <div class="item-actions">
+              <button class="secondary add-btn">+ Add</button>
+              <button class="secondary play-btn">Play</button>
+            </div>
           `;
-          div.onclick = () => playTrackList(trackUris, index);
+          div.querySelector(".item-main").onclick = () => playTrackList(trackUris, index);
+          div.querySelector(".play-btn").onclick = () => playTrackList(trackUris, index);
+          div.querySelector(".add-btn").onclick = (e) => {
+            e.stopPropagation();
+            openAddToPlaylistModal(track);
+          };
           resultsEl.appendChild(div);
         });
       } catch (err) {
@@ -845,6 +1013,10 @@
     document.getElementById("back-btn").onclick = loadPlaylists;
     document.getElementById("refresh-btn").onclick = loadPlaylists;
     document.getElementById("shuffle-btn").onclick = toggleShuffle;
+    document.getElementById("close-modal-btn").onclick = closePlaylistModal;
+    document.getElementById("playlist-modal").onclick = (e) => {
+      if (e.target.id === "playlist-modal") closePlaylistModal();
+    };
     document.getElementById("search-form").onsubmit = (e) => {
       e.preventDefault();
       searchSongs(document.getElementById("search-input").value);

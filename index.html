@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#121212" />
   <link rel="manifest" href="./manifest.json" />
-  <title>Clean Music Player</title>
+  <title>Clean Play</title>
   <style>
     :root,
     body[data-skin="dark"] {
@@ -636,7 +636,7 @@
 <body data-skin="dark">
 
   <header>
-    <h1>Audio-Only Player</h1>
+    <h1>Clean Play</h1>
     <div class="header-actions">
       <select id="skin-select" class="skin-select" aria-label="Choose visual skin">
         <option value="dark">Skin: Dark</option>
@@ -1020,7 +1020,7 @@
     function downloadPlaylistManifest(playlistTitle, tracks) {
       const list = Array.isArray(tracks) ? tracks : [];
       const lines = [
-        `Clean Music Player - Playlist Tracklist (${playlistTitle || "Playlist"})`,
+        `Clean Play - Playlist Tracklist (${playlistTitle || "Playlist"})`,
         "Note: Spotify Web Playback SDK does not allow downloading encrypted audio files.",
         `Total Tracks: ${list.length}`,
         "",
@@ -1396,7 +1396,7 @@
           const isLocalSelected = !targetPlaybackDeviceId || targetPlaybackDeviceId === deviceId;
           localRow.innerHTML = `
             <div class="item-main">
-              <div class="item-title">This Phone Browser (Clean Web Player)</div>
+              <div class="item-title">This Phone Browser (Clean Play)</div>
               <div class="item-sub">${isLocalSelected ? "Selected for playback" : "Tap to use phone"}</div>
             </div>
             <button class="${isLocalSelected ? "active-toggle" : "secondary"}">${isLocalSelected ? "Active" : "Use"}</button>
@@ -1924,7 +1924,7 @@
           body: JSON.stringify({
             name: name.trim(),
             public: false,
-            description: "Created in Audio-Only Player",
+            description: "Created in Clean Play",
           }),
         });
         cachedPlaylists = [];
@@ -2556,7 +2556,7 @@
           body: JSON.stringify({
             name: curatedStationTitle || "Curated Radio",
             public: false,
-            description: "Curated in Audio-Only Player",
+            description: "Curated in Clean Play",
           }),
         });
         if (!created || !created.id) {
@@ -2680,7 +2680,7 @@
         }
 
         player = new Spotify.Player({
-          name: "Clean Web Player",
+          name: "Clean Play",
           getOAuthToken: async (cb) => {
             const freshToken = await getValidToken();
             cb(freshToken);

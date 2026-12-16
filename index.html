@@ -29,15 +29,15 @@
       display: flex;
       flex-direction: column;
       padding: 16px;
-      padding-bottom: 180px;
+      padding-bottom: 190px;
     }
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 16px;
+      padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     h1 { font-size: 1.25rem; font-weight: 700; }
     button {
@@ -57,6 +57,13 @@
       padding: 8px 14px;
       font-size: 0.85rem;
     }
+    button.active-toggle {
+      background: var(--accent);
+      color: #000;
+      border: 1px solid var(--accent);
+      padding: 8px 14px;
+      font-size: 0.85rem;
+    }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
     #login-screen {
       margin: auto;
@@ -69,10 +76,28 @@
       line-height: 1.4;
       font-size: 0.95rem;
     }
+    .nav-tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .nav-tabs button {
+      flex: 1;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+    }
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
     .status {
       font-size: 0.85rem;
       color: var(--muted);
-      margin-bottom: 12px;
+      line-height: 1.35;
     }
     .error-box {
       background: var(--error-bg);
@@ -84,6 +109,32 @@
       line-height: 1.4;
       margin-bottom: 14px;
       word-break: break-word;
+    }
+    .action-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .action-row button {
+      flex: 1;
+    }
+    .search-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .search-bar input {
+      flex: 1;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+    .search-bar input:focus {
+      border-color: var(--accent);
     }
     .list-item {
       background: var(--surface);
@@ -129,10 +180,11 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
     }
     .controls button {
-      min-width: 72px;
+      min-width: 68px;
     }
   </style>
 </head>
@@ -145,39 +197,72 @@
 
   <div id="login-screen">
     <h2>Sign in to Spotify</h2>
-    <p>Plays your saved playlists with zero album art or video.</p>
+    <p>Plays your saved playlists and searched songs with zero album art or video.</p>
     <div id="login-error" class="error-box" style="display:none; text-align:left;"></div>
     <button id="login-btn">Connect Spotify</button>
   </div>
 
   <main id="app" style="display:none;">
-    <div id="status" class="status">Connecting audio player...</div>
-    <div id="error-banner" class="error-box" style="display:none;"></div>
-    <div id="view-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <h2 id="section-title" style="font-size:1.1rem;">Your Playlists</h2>
-      <div>
-        <button id="refresh-btn" class="secondary">Refresh</button>
-        <button id="back-btn" class="secondary" style="display:none;">All Playlists</button>
-      </div>
+    <div class="nav-tabs">
+      <button id="tab-playlists-btn" class="active-toggle">Playlists</button>
+      <button id="tab-search-btn" class="secondary">Search Songs</button>
     </div>
-    <div id="list-container"></div>
+
+    <div class="status-row">
+      <div id="status" class="status">Step 1/3: Loading audio SDK script...</div>
+      <button id="retry-audio-btn" class="secondary">Retry Audio</button>
+    </div>
+
+    <div id="error-banner" class="error-box" style="display:none;"></div>
+
+    <div id="playlists-view">
+      <div id="view-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 id="section-title" style="font-size:1.1rem;">Your Playlists</h2>
+        <div>
+          <button id="refresh-btn" class="secondary">Refresh</button>
+          <button id="back-btn" class="secondary" style="display:none;">All Playlists</button>
+        </div>
+      </div>
+      <div id="list-container"></div>
+    </div>
+
+    <div id="search-view" style="display:none;">
+      <form id="search-form" class="search-bar">
+        <input
+          id="search-input"
+          type="search"
+          placeholder="Search song or artist..."
+          autocomplete="off"
+          autocorrect="off"
+        />
+        <button type="submit">Search</button>
+      </form>
+      <div id="search-results"></div>
+    </div>
   </main>
 
   <div id="player-bar" class="player-bar">
     <div class="now-playing">
-      <div id="track-name" class="now-title">Select a playlist to start</div>
+      <div id="track-name" class="now-title">Select a playlist or song to start</div>
       <div id="track-artist" class="now-artist">—</div>
     </div>
     <div class="controls">
+      <button id="shuffle-btn" class="secondary">Shuffle: Off</button>
       <button id="prev-btn" class="secondary">Prev</button>
       <button id="play-pause-btn">Play</button>
       <button id="next-btn" class="secondary">Next</button>
     </div>
   </div>
 
+  <script>
+    window.onSpotifyWebPlaybackSDKReady = async () => {
+      await initSpotifyPlayer();
+    };
+  </script>
   <script
     src="https://sdk.scdn.co/spotify-player.js"
-    onerror="window.__sdkLoadFailed = true;"
+    onload="window.__sdkScriptLoaded = true; setStatus('Step 2/3: SDK script loaded, connecting device...');"
+    onerror="window.__sdkLoadFailed = true; setStatus('Step 1/3 failed: Could not load sdk.scdn.co');"
   ></script>
   <script>
     // =========================================================
@@ -199,7 +284,15 @@
     let deviceId = null;
     let player = null;
     let isPaused = true;
-    let sdkReady = false;
+    let shuffleEnabled = false;
+    let isConnectingPlayer = false;
+    let currentPlaylistUri = null;
+    let currentPlaylistTracks = [];
+
+    function setStatus(text) {
+      const el = document.getElementById("status");
+      if (el) el.textContent = text;
+    }
 
     function showError(msg, isLogin = false) {
       const box = document.getElementById(isLogin ? "login-error" : "error-banner");
@@ -354,8 +447,38 @@
       return json;
     }
 
+    function updateShuffleButton() {
+      const btn = document.getElementById("shuffle-btn");
+      btn.textContent = shuffleEnabled ? "Shuffle: On" : "Shuffle: Off";
+      btn.className = shuffleEnabled ? "active-toggle" : "secondary";
+    }
+
+    async function syncShuffleState(state) {
+      await spotifyFetch(`/me/player/shuffle?state=${state}&device_id=${deviceId}`, {
+        method: "PUT",
+      });
+      shuffleEnabled = state;
+      updateShuffleButton();
+    }
+
+    async function toggleShuffle() {
+      const nextState = !shuffleEnabled;
+      if (!deviceId) {
+        shuffleEnabled = nextState;
+        updateShuffleButton();
+        return;
+      }
+      try {
+        await syncShuffleState(nextState);
+      } catch (err) {
+        showError("Could not update shuffle: " + err.message);
+      }
+    }
+
     async function loadPlaylists() {
       clearError();
+      currentPlaylistUri = null;
+      currentPlaylistTracks = [];
       document.getElementById("section-title").textContent = "Your Playlists";
       document.getElementById("back-btn").style.display = "none";
       document.getElementById("refresh-btn").style.display = "inline-block";
@@ -383,7 +506,6 @@
 
         playlists.forEach((pl) => {
           if (!pl || !pl.name) return;
-          // Supports both Spotify's updated `items` metadata and legacy `tracks` metadata
           const trackObj = pl.items || pl.tracks;
           const trackCount = (trackObj && typeof trackObj.total === "number")
             ? `${trackObj.total} tracks`
@@ -409,6 +531,8 @@
 
     async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
       clearError();
+      currentPlaylistUri = playlistUri;
+      currentPlaylistTracks = [];
       document.getElementById("section-title").textContent = playlistName;
       document.getElementById("back-btn").style.display = "inline-block";
       document.getElementById("refresh-btn").style.display = "none";
@@ -416,13 +540,6 @@
       container.innerHTML = "<div class='status'>Loading tracks...</div>";
 
       try {
-        const playAllBtn = document.createElement("button");
-        playAllBtn.textContent = "Play Playlist";
-        playAllBtn.style.marginBottom = "14px";
-        playAllBtn.style.width = "100%";
-        playAllBtn.onclick = () => startPlayback({ context_uri: playlistUri });
-
-        // Fetch using Spotify's updated /items endpoint, falling back to /tracks if needed
         let data;
         try {
           data = await spotifyFetch(`/playlists/${playlistId}/items?limit=100`);
@@ -430,11 +547,32 @@
           data = await spotifyFetch(`/playlists/${playlistId}/tracks?limit=100`);
         }
 
-        container.innerHTML = "";
-        container.appendChild(playAllBtn);
-
         const entries = (data && data.items) || [];
-        if (entries.length === 0) {
+        const playableTracks = entries
+          .map((entry) => entry.item || entry.track)
+          .filter((track) => track && track.uri);
+
+        currentPlaylistTracks = playableTracks;
+
+        container.innerHTML = "";
+
+        const actionRow = document.createElement("div");
+        actionRow.className = "action-row";
+
+        const playBtn = document.createElement("button");
+        playBtn.textContent = shuffleEnabled ? "Shuffle Play" : "Play Playlist";
+        playBtn.onclick = () => playPlaylistCollection(playlistUri, playableTracks, 0, shuffleEnabled);
+
+        const shufflePlayBtn = document.createElement("button");
+        shufflePlayBtn.className = "secondary";
+        shufflePlayBtn.textContent = "Shuffle Now";
+        shufflePlayBtn.onclick = () => playPlaylistCollection(playlistUri, playableTracks, 0, true);
+
+        actionRow.appendChild(playBtn);
+        actionRow.appendChild(shufflePlayBtn);
+        container.appendChild(actionRow);
+
+        if (playableTracks.length === 0) {
           const emptyMsg = document.createElement("div");
           emptyMsg.className = "status";
           emptyMsg.textContent = "This playlist has no tracks yet.";
@@ -442,10 +580,7 @@
           return;
         }
 
-        entries.forEach((entry, index) => {
-          // Supports both updated `entry.item` and legacy `entry.track`
-          const track = entry.item || entry.track;
-          if (!track || !track.uri) return;
+        playableTracks.forEach((track, index) => {
           const artists = (track.artists || []).map((a) => a.name).join(", ");
           const div = document.createElement("div");
           div.className = "list-item";
@@ -455,11 +590,7 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
           `;
-          div.onclick = () =>
-            startPlayback({
-              context_uri: playlistUri,
-              offset: { position: index },
-            });
+          div.onclick = () => playPlaylistCollection(playlistUri, playableTracks, index, shuffleEnabled);
           container.appendChild(div);
         });
       } catch (err) {
@@ -468,18 +599,117 @@
       }
     }
 
-    async function startPlayback(body) {
+    async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffle) {
       if (!deviceId) {
-        showError("Audio player is not ready yet. Make sure sdk.scdn.co is allowed in Family Link and NextDNS.");
+        showError("Audio player is not ready yet (deviceId is still null). Check the status line above or tap Retry Audio.");
+        return;
+      }
+      try {
+        await syncShuffleState(Boolean(useShuffle));
+        if (useShuffle && tracks && tracks.length > 1) {
+          const uris = tracks.map((t) => t.uri);
+          for (let i = uris.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [uris[i], uris[j]] = [uris[j], uris[i]];
+          }
+          await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
+            method: "PUT",
+            body: JSON.stringify({ uris }),
+          });
+        } else {
+          await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              context_uri: playlistUri,
+              offset: { position: startIndex || 0 },
+            }),
+          });
+        }
+      } catch (err) {
+        showError("Playback failed: " + err.message);
+      }
+    }
+
+    async function searchSongs(query) {
+      clearError();
+      const trimmed = query.trim();
+      const resultsEl = document.getElementById("search-results");
+      if (!trimmed) {
+        resultsEl.innerHTML = "<div class='status'>Type a song title or artist name above.</div>";
+        return;
+      }
+
+      resultsEl.innerHTML = "<div class='status'>Searching Spotify...</div>";
+      try {
+        const q = encodeURIComponent(trimmed);
+        const data = await spotifyFetch(`/search?q=${q}&type=track&limit=25`);
+        const tracks = (data && data.tracks && data.tracks.items) || [];
+        resultsEl.innerHTML = "";
+
+        if (tracks.length === 0) {
+          resultsEl.innerHTML = `<div class="status">No songs found for "${escapeHtml(trimmed)}".</div>`;
+          return;
+        }
+
+        const trackUris = tracks.map((t) => t.uri).filter(Boolean);
+
+        tracks.forEach((track, index) => {
+          if (!track || !track.uri) return;
+          const artists = (track.artists || []).map((a) => a.name).join(", ");
+          const div = document.createElement("div");
+          div.className = "list-item";
+          div.innerHTML = `
+            <div>
+              <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
+              <div class="item-sub">${escapeHtml(artists)}</div>
+            </div>
+            <button class="secondary">Play</button>
+          `;
+          div.onclick = () => playTrackList(trackUris, index);
+          resultsEl.appendChild(div);
+        });
+      } catch (err) {
+        resultsEl.innerHTML = "";
+        showError("Search failed: " + err.message);
+      }
+    }
+
+    async function playTrackList(uris, offsetIndex) {
+      if (!deviceId) {
+        showError("Audio player is not ready yet (deviceId is still null). Check the status line above or tap Retry Audio.");
         return;
       }
       try {
         await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
           method: "PUT",
-          body: JSON.stringify(body),
+          body: JSON.stringify({
+            uris,
+            offset: { position: offsetIndex || 0 },
+          }),
         });
       } catch (err) {
         showError("Playback failed: " + err.message);
+      }
+    }
+
+    function setActiveTab(tabName) {
+      clearError();
+      const playlistsTab = document.getElementById("tab-playlists-btn");
+      const searchTab = document.getElementById("tab-search-btn");
+      const playlistsView = document.getElementById("playlists-view");
+      const searchView = document.getElementById("search-view");
+
+      if (tabName === "search") {
+        playlistsTab.className = "secondary";
+        searchTab.className = "active-toggle";
+        playlistsView.style.display = "none";
+        searchView.style.display = "block";
+        document.getElementById("search-input").focus();
+      } else {
+        playlistsTab.className = "active-toggle";
+        searchTab.className = "secondary";
+        playlistsView.style.display = "block";
+        searchView.style.display = "none";
       }
     }
 
@@ -494,63 +724,110 @@
     }
 
     // --- Spotify Web Playback SDK ---
-    window.onSpotifyWebPlaybackSDKReady = async () => {
-      sdkReady = true;
+    async function initSpotifyPlayer() {
       const token = await getValidToken();
-      if (!token) return;
+      if (!token) {
+        setStatus("Waiting for sign-in token...");
+        return;
+      }
+      if (typeof Spotify === "undefined" || !Spotify.Player) {
+        setStatus("Step 2/3 pending: Spotify SDK object not available yet.");
+        return;
+      }
+      if (isConnectingPlayer) return;
+      isConnectingPlayer = true;
 
-      player = new Spotify.Player({
-        name: "Clean Web Player",
-        getOAuthToken: async (cb) => {
-          const freshToken = await getValidToken();
-          cb(freshToken);
-        },
-        volume: 0.85,
-      });
+      setStatus("Step 2/3: Initializing Spotify Web Player...");
 
-      player.addListener("ready", ({ device_id }) => {
-        deviceId = device_id;
-        document.getElementById("status").textContent = "Ready to play";
-        document.getElementById("player-bar").style.display = "flex";
-      });
-
-      player.addListener("not_ready", () => {
-        document.getElementById("status").textContent = "Player offline";
-      });
-
-      player.addListener("player_state_changed", (state) => {
-        if (!state) return;
-        isPaused = state.paused;
-        document.getElementById("play-pause-btn").textContent = isPaused ? "Play" : "Pause";
-        const current = state.track_window.current_track;
-        if (current) {
-          document.getElementById("track-name").textContent = current.name;
-          document.getElementById("track-artist").textContent = (current.artists || [])
-            .map((a) => a.name)
-            .join(", ");
+      try {
+        if (player) {
+          try { player.disconnect(); } catch (e) {}
         }
-      });
 
-      player.addListener("initialization_error", ({ message }) => {
-        document.getElementById("status").textContent = "Init error: " + message;
-        showError("Player initialization error: " + message);
-      });
-      player.addListener("authentication_error", ({ message }) => {
-        document.getElementById("status").textContent = "Auth error: " + message;
-        showError("Player authentication error: " + message);
-      });
-      player.addListener("account_error", ({ message }) => {
-        document.getElementById("status").textContent = "Account error: Spotify Premium required.";
-        showError("Spotify Premium is required on this account to stream audio (" + message + ").");
-      });
+        player = new Spotify.Player({
+          name: "Clean Web Player",
+          getOAuthToken: async (cb) => {
+            const freshToken = await getValidToken();
+            cb(freshToken);
+          },
+          volume: 0.85,
+        });
 
-      player.connect();
-    };
+        player.addListener("ready", ({ device_id }) => {
+          deviceId = device_id;
+          isConnectingPlayer = false;
+          document.getElementById("retry-audio-btn").style.display = "none";
+          setStatus("Step 3/3: Ready to play");
+          document.getElementById("player-bar").style.display = "flex";
+        });
+
+        player.addListener("not_ready", () => {
+          deviceId = null;
+          isConnectingPlayer = false;
+          document.getElementById("retry-audio-btn").style.display = "inline-block";
+          setStatus("Player went offline — tap Retry Audio");
+        });
+
+        player.addListener("player_state_changed", (state) => {
+          if (!state) return;
+          isPaused = state.paused;
+          shuffleEnabled = Boolean(state.shuffle);
+          updateShuffleButton();
+          document.getElementById("play-pause-btn").textContent = isPaused ? "Play" : "Pause";
+          const current = state.track_window.current_track;
+          if (current) {
+            document.getElementById("track-name").textContent = current.name;
+            document.getElementById("track-artist").textContent = (current.artists || [])
+              .map((a) => a.name)
+              .join(", ");
+          }
+        });
+
+        player.addListener("initialization_error", ({ message }) => {
+          isConnectingPlayer = false;
+          setStatus("Init error: " + message);
+          showError("Player initialization error: " + message);
+        });
+        player.addListener("authentication_error", ({ message }) => {
+          isConnectingPlayer = false;
+          setStatus("Auth error: " + message);
+          showError("Player authentication error: " + message);
+        });
+        player.addListener("account_error", ({ message }) => {
+          isConnectingPlayer = false;
+          setStatus("Account error: Spotify Premium required.");
+          showError("Spotify Premium is required on this account to stream audio (" + message + ").");
+        });
+
+        const connected = await player.connect();
+        if (!connected) {
+          isConnectingPlayer = false;
+          setStatus("Step 2/3 failed: player.connect() returned false");
+          showError("Spotify player failed to connect. Check NextDNS logs or tap Retry Audio.");
+        }
+      } catch (err) {
+        isConnectingPlayer = false;
+        setStatus("Player exception: " + err.message);
+        showError("Error starting player: " + err.message);
+      }
+    }
 
     // --- UI Event Wiring ---
     document.getElementById("login-btn").onclick = redirectToSpotifyAuth;
+    document.getElementById("tab-playlists-btn").onclick = () => setActiveTab("playlists");
+    document.getElementById("tab-search-btn").onclick = () => setActiveTab("search");
     document.getElementById("back-btn").onclick = loadPlaylists;
     document.getElementById("refresh-btn").onclick = loadPlaylists;
+    document.getElementById("shuffle-btn").onclick = toggleShuffle;
+    document.getElementById("search-form").onsubmit = (e) => {
+      e.preventDefault();
+      searchSongs(document.getElementById("search-input").value);
+    };
+    document.getElementById("retry-audio-btn").onclick = () => {
+      isConnectingPlayer = false;
+      clearError();
+      initSpotifyPlayer();
+    };
     document.getElementById("logout-btn").onclick = () => {
       localStorage.clear();
       window.location.href = REDIRECT_URI;
@@ -578,10 +855,21 @@
         document.getElementById("app").style.display = "block";
         document.getElementById("logout-btn").style.display = "inline-block";
 
+        if (typeof Spotify !== "undefined" && Spotify.Player) {
+          initSpotifyPlayer();
+        }
+
         setTimeout(() => {
-          if (window.__sdkLoadFailed || !sdkReady) {
-            document.getElementById("status").textContent = "Audio SDK blocked or slow to load";
-            showError("Could not load sdk.scdn.co. Make sure sdk.scdn.co (and scdn.co) are allowed in Family Link Approved Sites and not blocked in NextDNS.");
+          if (!deviceId) {
+            if (window.__sdkLoadFailed) {
+              setStatus("Step 1/3 failed: sdk.scdn.co blocked or unreachable");
+              showError("Failed to load sdk.scdn.co. Verify sdk.scdn.co and scdn.co in Family Link and NextDNS.");
+            } else if (!window.__sdkScriptLoaded) {
+              setStatus("Step 1/3 still loading sdk.scdn.co...");
+            } else {
+              setStatus("Step 2/3 stalled: SDK loaded, waiting for 'ready' event");
+              showError("SDK script loaded, but Spotify device did not report 'ready'. Tap Retry Audio or check NextDNS logs for blocked *.spotify.com / *.scdn.co requests.");
+            }
           }
         }, 7000);
 

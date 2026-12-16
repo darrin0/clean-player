@@ -32,7 +32,7 @@
       display: flex;
       flex-direction: column;
       padding: 14px;
-      padding-bottom: 340px;
+      padding-bottom: 330px;
     }
     header {
       display: flex;
@@ -286,8 +286,16 @@
       gap: 6px;
       z-index: 20;
     }
+    .now-playing-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
     .now-playing {
-      text-align: center;
+      flex: 1;
+      min-width: 0;
+      text-align: left;
     }
     .now-title {
       font-weight: 700;
@@ -303,6 +311,11 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .now-details-btn {
+      padding: 5px 9px !important;
+      font-size: 0.72rem !important;
+      flex-shrink: 0;
     }
     .seek-bar-wrap {
       display: flex;
@@ -336,13 +349,27 @@
       font-size: 0.74rem;
       color: var(--muted);
     }
+    .up-next-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 3px;
+    }
     .up-next-label {
       font-weight: 700;
       color: var(--text);
-      margin-bottom: 3px;
       font-size: 0.7rem;
       text-transform: uppercase;
       letter-spacing: 0.03em;
+    }
+    .up-next-toggle-btn {
+      background: transparent !important;
+      color: var(--accent) !important;
+      border: none !important;
+      padding: 0 2px !important;
+      font-size: 0.7rem !important;
+      font-weight: 700 !important;
     }
     .up-next-list {
       display: flex;
@@ -504,9 +531,12 @@
   </div>
 
   <div id="player-bar" class="player-bar">
-    <div class="now-playing">
-      <div id="track-name" class="now-title">Select a playlist, song, or station</div>
-      <div id="track-artist" class="now-artist">—</div>
+    <div class="now-playing-row">
+      <div class="now-playing">
+        <div id="track-name" class="now-title">Select a playlist, song, or station</div>
+        <div id="track-artist" class="now-artist">—</div>
+      </div>
+      <button id="now-details-btn" class="secondary now-details-btn">Details</button>
     </div>
     <div class="seek-bar-wrap">
       <button id="seek-back-10-btn" class="secondary seek-step-btn">-10s</button>
@@ -516,7 +546,10 @@
       <button id="seek-fwd-10-btn" class="secondary seek-step-btn">+10s</button>
     </div>
     <div id="up-next-box" class="up-next-box">
-      <div class="up-next-label">Next 3 Songs (Tap to Play)</div>
+      <div class="up-next-header">
+        <div class="up-next-label">Next 3 Songs (Tap to Play)</div>
+        <button id="toggle-next3-btn" type="button" class="up-next-toggle-btn">Hide</button>
+      </div>
       <div id="up-next-list" class="up-next-list">
         <div class="up-next-item">No upcoming tracks queued yet</div>
       </div>
@@ -564,6 +597,7 @@
 
     let accessToken = null;
     let currentUserId = null;
+    let currentPlayingTrack = null;
     let deviceId = null;
     let targetPlaybackDeviceId = null;
     let player = null;
@@ -572,6 +606,7 @@
     let shuffleEnabled = false;
     let repeatMode = "off";
     let autoExtendEnabled = true;
+    let next3Collapsed = false;
     let isExtendingStation = false;
     let extendWave = 0;
     let isConnectingPlayer = false;
@@ -696,7 +731,6 @@
             <div class="item-sub">${escapeHtml(artists)}</div>
           </div>
           <div class="item-actions">
-            <button class="secondary info-btn">Details</button>
             <button class="secondary radio-btn">Radio</button>
             <button class="secondary add-btn">+ Add</button>
             <button class="secondary play-btn">Play</button>
@@ -704,10 +738,6 @@
         `;
         div.querySelector(".item-main").onclick = () => playTrackList(recentlyPlayedTracks, index);
         div.querySelector(".play-btn").onclick = () => playTrackList(recentlyPlayedTracks, index);
-        div.querySelector(".info-btn").onclick = (e) => {
-          e.stopPropagation();
-          openSongDetails(track);
-        };
         div.querySelector(".radio-btn").onclick = (e) => {
           e.stopPropagation();
           openRadioFromSong(track, primaryArtist);
@@ -1058,9 +1088,22 @@
       }
     }
 
+    function applyNext3CollapseState() {
+      const listEl = document.getElementById("up-next-list");
+      const btnEl = document.getElementById("toggle-next3-btn");
+      listEl.style.display = next3Collapsed ? "none" : "flex";
+      btnEl.textContent = next3Collapsed ? "Show" : "Hide";
+    }
+
+    function toggleNext3Box() {
+      next3Collapsed = !next3Collapsed;
+      applyNext3CollapseState();
+    }
+
     function renderNextThreeSongs(state) {
       const listEl = document.getElementById("up-next-list");
       const currentUri = (state && state.track_window && state.track_window.current_track && state.track_window.current_track.uri)
+        || (currentPlayingTrack && currentPlayingTrack.uri)
         || (activeQueueTracks[0] && activeQueueTracks[0].uri)
         || null;
 
@@ -1103,6 +1146,7 @@
 
       if (upcoming.length === 0) {
         listEl.innerHTML = `<div class="up-next-item">No upcoming tracks queued yet</div>`;
+        applyNext3CollapseState();
         return;
       }
 
@@ -1127,6 +1171,7 @@
         };
         listEl.appendChild(row);
       });
+      applyNext3CollapseState();
     }
 
     function openSongDetails(track) {
@@ -1435,17 +1480,12 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
-              <button class="secondary info-btn">Details</button>
               <button class="secondary radio-btn">Radio</button>
               <button class="danger">Remove</button>
             </div>
           `;
           div.querySelector(".item-main").onclick = () =>
             playPlaylistCollection(playlistUri, playableTracks, index, shuffleEnabled);
-          div.querySelector(".info-btn").onclick = (e) => {
-            e.stopPropagation();
-            openSongDetails(track);
-          };
           div.querySelector(".radio-btn").onclick = (e) => {
             e.stopPropagation();
             openRadioFromSong(track, primaryArtist);
@@ -1562,7 +1602,10 @@
           }
           activeQueueTracks = orderedTracks;
           indexTracks(orderedTracks);
-          if (orderedTracks[0]) recordRecentlyPlayed(orderedTracks[0]);
+          if (orderedTracks[0]) {
+            currentPlayingTrack = orderedTracks[0];
+            recordRecentlyPlayed(orderedTracks[0]);
+          }
           renderNextThreeSongs(null);
           await spotifyFetch(endpoint, {
             method: "PUT",
@@ -1573,7 +1616,10 @@
           const idx = startIndex || 0;
           activeQueueTracks = safeList.slice();
           indexTracks(safeList);
-          if (safeList[idx]) recordRecentlyPlayed(safeList[idx]);
+          if (safeList[idx]) {
+            currentPlayingTrack = safeList[idx];
+            recordRecentlyPlayed(safeList[idx]);
+          }
           renderNextThreeSongs({ track_window: { current_track: safeList[idx] } });
           await spotifyFetch(endpoint, {
             method: "PUT",
@@ -1631,7 +1677,6 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
-              <button class="secondary info-btn">Details</button>
               <button class="secondary radio-btn">Radio</button>
               <button class="secondary add-btn">+ Add</button>
               <button class="secondary play-btn">Play</button>
@@ -1639,17 +1684,13 @@
           `;
           div.querySelector(".item-main").onclick = () => playTrackList(cleanTracks, index);
           div.querySelector(".play-btn").onclick = () => playTrackList(cleanTracks, index);
-          div.querySelector(".info-btn").onclick = (e) => {
+          div.querySelector(".radio-btn").onclick = (e) => {
             e.stopPropagation();
-            openSongDetails(track);
+            openRadioFromSong(track, primaryArtist);
           };
           div.querySelector(".add-btn").onclick = (e) => {
             e.stopPropagation();
             openAddToPlaylistModal(track);
-          };
-          div.querySelector(".radio-btn").onclick = (e) => {
-            e.stopPropagation();
-            openRadioFromSong(track, primaryArtist);
           };
           resultsEl.appendChild(div);
         });
@@ -1704,17 +1745,12 @@
             <div class="item-sub">${escapeHtml(artists)}</div>
           </div>
           <div class="item-actions">
-            <button class="secondary info-btn">Details</button>
             <button class="secondary add-btn">+ Add</button>
             <button class="secondary play-btn">Play</button>
           </div>
         `;
         div.querySelector(".item-main").onclick = () => playTrackList(curatedStationTracks, index);
         div.querySelector(".play-btn").onclick = () => playTrackList(curatedStationTracks, index);
-        div.querySelector(".info-btn").onclick = (e) => {
-          e.stopPropagation();
-          openSongDetails(track);
-        };
         div.querySelector(".add-btn").onclick = (e) => {
           e.stopPropagation();
           openAddToPlaylistModal(track);
@@ -1921,6 +1957,7 @@
         const uris = normalized.map((t) => t.uri).filter(Boolean);
 
         if (normalized[startIdx]) {
+          currentPlayingTrack = normalized[startIdx];
           recordRecentlyPlayed(normalized[startIdx]);
         }
 
@@ -2041,6 +2078,7 @@
           document.getElementById("play-pause-btn").textContent = isPaused ? "Play" : "Pause";
           const current = state.track_window.current_track;
           if (current) {
+            currentPlayingTrack = current;
             indexTracks([current, ...(state.track_window.next_tracks || [])]);
             recordRecentlyPlayed(current);
             document.getElementById("track-name").textContent = current.name;
@@ -2106,6 +2144,10 @@
     });
     document.getElementById("seek-back-10-btn").onclick = () => stepSeekBySeconds(-10);
     document.getElementById("seek-fwd-10-btn").onclick = () => stepSeekBySeconds(10);
+    document.getElementById("toggle-next3-btn").onclick = toggleNext3Box;
+    document.getElementById("now-details-btn").onclick = () => {
+      if (currentPlayingTrack) openSongDetails(currentPlayingTrack);
+    };
 
     document.getElementById("login-btn").onclick = redirectToSpotifyAuth;
     document.getElementById("devices-btn").onclick = openDevicesModal;

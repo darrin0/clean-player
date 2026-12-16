@@ -32,7 +32,7 @@
       display: flex;
       flex-direction: column;
       padding: 16px;
-      padding-bottom: 195px;
+      padding-bottom: 205px;
     }
     header {
       display: flex;
@@ -128,7 +128,7 @@
     }
     .action-row button {
       flex: 1;
-      min-width: 120px;
+      min-width: 110px;
     }
     .search-bar {
       display: flex;
@@ -280,11 +280,11 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
     .controls button {
-      min-width: 66px;
+      min-width: 64px;
     }
   </style>
 </head>
@@ -332,7 +332,7 @@
         <input
           id="search-input"
           type="search"
-          placeholder="Search song or artist..."
+          placeholder="Search clean songs or artists..."
           autocomplete="off"
           autocorrect="off"
         />
@@ -343,7 +343,7 @@
 
     <div id="radio-view" style="display:none;">
       <div class="radio-box">
-        <label for="radio-input" class="radio-label">Curate Station From Song, Artist, or Mood</label>
+        <label for="radio-input" class="radio-label">Curate Clean Station From Song, Artist, or Mood</label>
         <form id="radio-form" class="search-bar" style="margin-bottom:0;">
           <input
             id="radio-input"
@@ -363,7 +363,8 @@
       </div>
       <div id="radio-controls" class="action-row" style="display:none;">
         <button id="play-station-btn">Play Station</button>
-        <button id="save-station-btn" class="secondary">Save as Playlist</button>
+        <button id="more-station-btn" class="secondary">+ More Songs</button>
+        <button id="save-station-btn" class="secondary">Save Playlist</button>
       </div>
       <div id="radio-results"></div>
     </div>
@@ -385,6 +386,7 @@
       <div id="track-artist" class="now-artist">—</div>
     </div>
     <div class="controls">
+      <button id="auto-extend-btn" class="active-toggle">Auto-Mix: On</button>
       <button id="shuffle-btn" class="secondary">Shuffle: Off</button>
       <button id="prev-btn" class="secondary">Prev</button>
       <button id="play-pause-btn">Play</button>
@@ -426,14 +428,23 @@
     let player = null;
     let isPaused = true;
     let shuffleEnabled = false;
+    let autoExtendEnabled = true;
+    let isExtendingStation = false;
+    let extendWave = 0;
     let isConnectingPlayer = false;
     let currentPlaylistId = null;
     let currentPlaylistName = "";
     let currentPlaylistUri = null;
     let currentPlaylistTracks = [];
     let cachedPlaylists = [];
+    let curatedStationQuery = "";
     let curatedStationTitle = "";
     let curatedStationTracks = [];
+    let activeQueueUris = [];
+
+    function isCleanTrack(track) {
+      return Boolean(track && track.uri && track.explicit !== true);
+    }
 
     function setStatus(text) {
       const el = document.getElementById("status");
@@ -603,6 +614,12 @@
       btn.className = shuffleEnabled ? "active-toggle" : "secondary";
     }
 
+    function updateAutoExtendButton() {
+      const btn = document.getElementById("auto-extend-btn");
+      btn.textContent = autoExtendEnabled ? "Auto-Mix: On" : "Auto-Mix: Off";
+      btn.className = autoExtendEnabled ? "active-toggle" : "secondary";
+    }
+
     async function syncShuffleState(state) {
       await spotifyFetch(`/me/player/shuffle?state=${state}&device_id=${deviceId}`, {
         method: "PUT",
@@ -624,6 +641,12 @@
       } catch (err) {
         showError("Could not update shuffle: " + err.message);
       }
+    }
+
+    function toggleAutoExtend() {
+      autoExtendEnabled = !autoExtendEnabled;
+      updateAutoExtendButton();
+      setStatus(autoExtendEnabled ? "Auto-Mix enabled: stations will keep curating ahead" : "Auto-Mix paused");
     }
 
     async function fetchUserPlaylists() {
@@ -874,11 +897,13 @@
             const j = Math.floor(Math.random() * (i + 1));
             [uris[i], uris[j]] = [uris[j], uris[i]];
           }
+          activeQueueUris = uris;
           await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
             method: "PUT",
             body: JSON.stringify({ uris }),
           });
         } else {
+          activeQueueUris = (tracks || []).map((t) => t.uri);
           await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
             method: "PUT",
             body: JSON.stringify({
@@ -905,18 +930,27 @@
       try {
         const q = encodeURIComponent(trimmed);
         const data = await spotifyFetch(`/search?q=${q}&type=track`);
-        const tracks = (data && data.tracks && data.tracks.items) || [];
+        const rawTracks = (data && data.tracks && data.tracks.items) || [];
+        const cleanTracks = rawTracks.filter(isCleanTrack);
+        const hiddenCount = rawTracks.length - cleanTracks.length;
         resultsEl.innerHTML = "";
 
-        if (tracks.length === 0) {
-          resultsEl.innerHTML = `<div class="status">No songs found for "${escapeHtml(trimmed)}".</div>`;
+        if (cleanTracks.length === 0) {
+          const extra = hiddenCount > 0 ? ` (${hiddenCount} explicit track${hiddenCount === 1 ? "" : "s"} hidden)` : "";
+          resultsEl.innerHTML = `<div class="status">No clean songs found for "${escapeHtml(trimmed)}"${extra}.</div>`;
           return;
         }
 
-        const trackUris = tracks.map((t) => t.uri).filter(Boolean);
+        if (hiddenCount > 0) {
+          const noteDiv = document.createElement("div");
+          noteDiv.className = "status";
+          noteDiv.textContent = `Showing ${cleanTracks.length} clean tracks (${hiddenCount} explicit hidden)`;
+          resultsEl.appendChild(noteDiv);
+        }
 
-        tracks.forEach((track, index) => {
-          if (!track || !track.uri) return;
+        const trackUris = cleanTracks.map((t) => t.uri);
+
+        cleanTracks.forEach((track, index) => {
           const artists = (track.artists || []).map((a) => a.name).join(", ");
           const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
           const div = document.createElement("div");
@@ -952,9 +986,62 @@
 
     function openRadioFromSong(track, primaryArtist) {
       setActiveTab("radio");
+      const safeSeed = isCleanTrack(track) ? track : null;
       const query = primaryArtist ? `${track.name} ${primaryArtist}` : track.name;
       document.getElementById("radio-input").value = query;
-      curateRadioStation(query, `${track.name} Radio`, track);
+      curateRadioStation(query, `${track.name} Radio`, safeSeed);
+    }
+
+    async function fetchCleanTracksForQuery(queryStr) {
+      const data = await spotifyFetch(`/search?q=${encodeURIComponent(queryStr)}&type=track`);
+      const raw = (data && data.tracks && data.tracks.items) || [];
+      return {
+        clean: raw.filter(isCleanTrack),
+        hiddenCount: raw.filter((t) => t && t.explicit === true).length,
+      };
+    }
+
+    function renderRadioStationList() {
+      const resultsEl = document.getElementById("radio-results");
+      const controlsEl = document.getElementById("radio-controls");
+      resultsEl.innerHTML = "";
+
+      if (!curatedStationTracks.length) {
+        controlsEl.style.display = "none";
+        return;
+      }
+
+      controlsEl.style.display = "flex";
+
+      const headerDiv = document.createElement("div");
+      headerDiv.className = "status";
+      headerDiv.innerHTML = `Station: <strong>${escapeHtml(curatedStationTitle)}</strong> (${curatedStationTracks.length} clean tracks)`;
+      resultsEl.appendChild(headerDiv);
+
+      const uris = curatedStationTracks.map((t) => t.uri);
+
+      curatedStationTracks.forEach((track, index) => {
+        const artists = (track.artists || []).map((a) => a.name).join(", ");
+        const div = document.createElement("div");
+        div.className = "list-item";
+        div.innerHTML = `
+          <div class="item-main">
+            <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
+            <div class="item-sub">${escapeHtml(artists)}</div>
+          </div>
+          <div class="item-actions">
+            <button class="secondary add-btn">+ Add</button>
+            <button class="secondary play-btn">Play</button>
+          </div>
+        `;
+        div.querySelector(".item-main").onclick = () => playTrackList(uris, index);
+        div.querySelector(".play-btn").onclick = () => playTrackList(uris, index);
+        div.querySelector(".add-btn").onclick = (e) => {
+          e.stopPropagation();
+          openAddToPlaylistModal(track);
+        };
+        resultsEl.appendChild(div);
+      });
     }
 
     async function curateRadioStation(queryText, customTitle = "", seedTrack = null) {
@@ -969,82 +1056,128 @@
         return;
       }
 
-      resultsEl.innerHTML = "<div class='status'>Curating radio station...</div>";
+      resultsEl.innerHTML = "<div class='status'>Curating a large clean station...</div>";
       controlsEl.style.display = "none";
+      extendWave = 0;
 
       try {
-        const primaryData = await spotifyFetch(`/search?q=${encodeURIComponent(trimmed)}&type=track`);
-        let combined = (primaryData && primaryData.tracks && primaryData.tracks.items) || [];
-
-        const firstArtist = seedTrack?.artists?.[0]?.name || combined[0]?.artists?.[0]?.name;
-        if (firstArtist && firstArtist.toLowerCase() !== trimmed.toLowerCase()) {
-          try {
-            const artistData = await spotifyFetch(`/search?q=${encodeURIComponent(firstArtist)}&type=track`);
-            const artistTracks = (artistData && artistData.tracks && artistData.tracks.items) || [];
-            combined = combined.concat(artistTracks);
-          } catch (artistErr) {
-            // Keep primary results if secondary search fails
-          }
+        const seedArtist = (seedTrack && isCleanTrack(seedTrack) && seedTrack.artists?.[0]?.name) || "";
+        const queries = [trimmed];
+        if (seedArtist) {
+          queries.push(seedArtist, `${seedArtist} acoustic`, `${seedArtist} live`, `${seedArtist} alternative`);
+        } else {
+          queries.push(`${trimmed} acoustic`, `${trimmed} mix`, `${trimmed} hits`, `${trimmed} indie`);
         }
+
+        const responses = await Promise.all(
+          queries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
+        );
 
         const seenUris = new Set();
         const stationTracks = [];
 
-        if (seedTrack && seedTrack.uri) {
+        if (seedTrack && isCleanTrack(seedTrack)) {
           seenUris.add(seedTrack.uri);
           stationTracks.push(seedTrack);
         }
 
-        combined.forEach((tr) => {
-          if (tr && tr.uri && !seenUris.has(tr.uri)) {
-            seenUris.add(tr.uri);
-            stationTracks.push(tr);
-          }
+        responses.forEach((res) => {
+          res.clean.forEach((tr) => {
+            if (isCleanTrack(tr) && !seenUris.has(tr.uri)) {
+              seenUris.add(tr.uri);
+              stationTracks.push(tr);
+            }
+          });
         });
 
+        curatedStationQuery = seedArtist || trimmed;
         curatedStationTitle = customTitle || `${trimmed} Radio`;
         curatedStationTracks = stationTracks;
-        resultsEl.innerHTML = "";
 
         if (stationTracks.length === 0) {
-          resultsEl.innerHTML = `<div class="status">No tracks found to build a station for "${escapeHtml(trimmed)}".</div>`;
+          resultsEl.innerHTML = `<div class="status">No clean tracks found to build a station for "${escapeHtml(trimmed)}".</div>`;
           return;
         }
 
-        controlsEl.style.display = "flex";
-
-        const headerDiv = document.createElement("div");
-        headerDiv.className = "status";
-        headerDiv.innerHTML = `Station: <strong>${escapeHtml(curatedStationTitle)}</strong> (${stationTracks.length} tracks)`;
-        resultsEl.appendChild(headerDiv);
-
-        const uris = stationTracks.map((t) => t.uri);
-
-        stationTracks.forEach((track, index) => {
-          const artists = (track.artists || []).map((a) => a.name).join(", ");
-          const div = document.createElement("div");
-          div.className = "list-item";
-          div.innerHTML = `
-            <div class="item-main">
-              <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
-              <div class="item-sub">${escapeHtml(artists)}</div>
-            </div>
-            <div class="item-actions">
-              <button class="secondary add-btn">+ Add</button>
-              <button class="secondary play-btn">Play</button>
-            </div>
-          `;
-          div.querySelector(".item-main").onclick = () => playTrackList(uris, index);
-          div.querySelector(".play-btn").onclick = () => playTrackList(uris, index);
-          div.querySelector(".add-btn").onclick = (e) => {
-            e.stopPropagation();
-            openAddToPlaylistModal(track);
-          };
-          resultsEl.appendChild(div);
-        });
+        renderRadioStationList();
       } catch (err) {
         resultsEl.innerHTML = "";
         showError("Could not curate station: " + err.message);
+      }
+    }
+
+    async function extendCuratedStation(appendAndPlayRemaining = false) {
+      if (isExtendingStation) return;
+      const baseQuery = curatedStationQuery || document.getElementById("radio-input").value.trim();
+      if (!baseQuery) return;
+
+      isExtendingStation = true;
+      extendWave += 1;
+
+      const waveTerms = [
+        "acoustic",
+        "alternative",
+        "rock",
+        "indie",
+        "pop",
+        "chill",
+        "throwback",
+        "sessions",
+        "unplugged",
+        "favorites"
+      ];
+      const term = waveTerms[(extendWave - 1) % waveTerms.length];
+      const candidateQueries = [
+        `${baseQuery} ${term}`,
+        `${term} ${baseQuery}`,
+        baseQuery
+      ];
+
+      try {
+        const results = await Promise.all(
+          candidateQueries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
+        );
+
+        const existingUris = new Set(curatedStationTracks.map((t) => t.uri));
+        const newlyAdded = [];
+
+        results.forEach((res) => {
+          res.clean.forEach((tr) => {
+            if (isCleanTrack(tr) && !existingUris.has(tr.uri)) {
+              existingUris.add(tr.uri);
+              curatedStationTracks.push(tr);
+              newlyAdded.push(tr);
+            }
+          });
+        });
+
+        if (newlyAdded.length > 0) {
+          if (document.getElementById("radio-view").style.display !== "none") {
+            renderRadioStationList();
+          }
+          setStatus(`Added ${newlyAdded.length} clean songs (${curatedStationTracks.length} total in station)`);
+
+          if (appendAndPlayRemaining && deviceId) {
+            const currentUri = player ? (await player.getCurrentState())?.track_window?.current_track?.uri : null;
+            const currentIdx = currentUri ? curatedStationTracks.findIndex((t) => t.uri === currentUri) : 0;
+            const startPos = Math.max(0, currentIdx);
+            const updatedUris = curatedStationTracks.map((t) => t.uri);
+            activeQueueUris = updatedUris;
+            await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
+              method: "PUT",
+              body: JSON.stringify({
+                uris: updatedUris,
+                offset: { position: startPos },
+              }),
+            });
+          }
+        } else {
+          setStatus("No additional clean tracks found for this station query");
+        }
+      } catch (err) {
+        showError("Could not extend station: " + err.message);
+      } finally {
+        isExtendingStation = false;
       }
     }
 
@@ -1083,7 +1216,7 @@
           body: JSON.stringify({ uris }),
         });
         cachedPlaylists = [];
-        setStatus(`Saved "${curatedStationTitle}" to Playlists`);
+        setStatus(`Saved "${curatedStationTitle}" (${uris.length} tracks) to Playlists`);
       } catch (err) {
         showError("Could not save station as playlist: " + err.message);
       }
@@ -1096,6 +1229,7 @@
         return;
       }
       try {
+        activeQueueUris = uris.slice();
         await spotifyFetch(`/me/player/play?device_id=${deviceId}`, {
           method: "PUT",
           body: JSON.stringify({
@@ -1199,6 +1333,13 @@
             document.getElementById("track-artist").textContent = (current.artists || [])
               .map((a) => a.name)
               .join(", ");
+
+            if (autoExtendEnabled && curatedStationTracks.length > 0 && current.uri) {
+              const idx = curatedStationTracks.findIndex((t) => t.uri === current.uri);
+              if (idx !== -1 && idx >= curatedStationTracks.length - 3) {
+                extendCuratedStation(true);
+              }
+            }
           }
         });
 
@@ -1238,6 +1379,7 @@
     document.getElementById("tab-radio-btn").onclick = () => setActiveTab("radio");
     document.getElementById("back-btn").onclick = loadPlaylists;
     document.getElementById("refresh-btn").onclick = loadPlaylists;
+    document.getElementById("auto-extend-btn").onclick = toggleAutoExtend;
     document.getElementById("shuffle-btn").onclick = toggleShuffle;
     document.getElementById("close-modal-btn").onclick = closePlaylistModal;
     document.getElementById("playlist-modal").onclick = (e) => {
@@ -1263,6 +1405,7 @@
         playTrackList(curatedStationTracks.map((t) => t.uri), 0);
       }
     };
+    document.getElementById("more-station-btn").onclick = () => extendCuratedStation(false);
     document.getElementById("save-station-btn").onclick = saveCuratedStationAsPlaylist;
     document.getElementById("retry-audio-btn").onclick = () => {
       isConnectingPlayer = false;

@@ -80,6 +80,13 @@
       padding: 6px 10px;
       font-size: 0.76rem;
     }
+    button.danger-solid {
+      background: #d93838;
+      color: #ffffff;
+      border: 1px solid #ff6b6b;
+      padding: 9px 16px;
+      font-size: 0.88rem;
+    }
     button.active-toggle {
       background: var(--accent);
       color: #000;
@@ -151,9 +158,9 @@
     }
     .action-row button {
       flex: 1;
-      min-width: 96px;
+      min-width: 90px;
       padding: 8px 10px;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
     }
     .search-bar {
       display: flex;
@@ -274,6 +281,17 @@
       border-bottom: 1px solid var(--border);
     }
     .modal-title { font-size: 1rem; font-weight: 700; }
+    .confirm-text {
+      font-size: 0.92rem;
+      line-height: 1.45;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+    .confirm-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+    }
     .detail-row {
       padding: 10px 0;
       border-bottom: 1px solid #282828;
@@ -545,6 +563,22 @@
     </div>
   </div>
 
+  <div id="delete-playlist-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Delete Playlist?</div>
+        <button id="close-delete-modal-btn" class="secondary">Cancel</button>
+      </div>
+      <div id="delete-playlist-msg" class="confirm-text">
+        Are you sure you want to delete this playlist?
+      </div>
+      <div class="confirm-actions">
+        <button id="cancel-delete-playlist-btn" class="secondary">Cancel</button>
+        <button id="confirm-delete-playlist-btn" class="danger-solid">Delete Playlist</button>
+      </div>
+    </div>
+  </div>
+
   <div id="details-modal" class="modal-backdrop">
     <div class="modal-card">
       <div class="modal-header">
@@ -656,6 +690,7 @@
     let currentPlaylistName = "";
     let currentPlaylistUri = null;
     let currentPlaylistTracks = [];
+    let pendingDeletePlaylist = null;
     let cachedPlaylists = loadCachedPlaylistsFromStorage();
     let curatedStationQuery = "";
     let curatedStationTitle = "";
@@ -1407,6 +1442,45 @@
       document.getElementById("details-modal").style.display = "none";
     }
 
+    function openDeletePlaylistModal(playlistId, playlistName) {
+      clearError();
+      if (!playlistId) return;
+      pendingDeletePlaylist = { id: playlistId, name: playlistName || "this playlist" };
+      const msgEl = document.getElementById("delete-playlist-msg");
+      msgEl.innerHTML = `Are you sure you want to delete <strong>${escapeHtml(pendingDeletePlaylist.name)}</strong>? This will remove it from your Spotify library.`;
+      document.getElementById("delete-playlist-modal").style.display = "flex";
+    }
+
+    function closeDeletePlaylistModal() {
+      pendingDeletePlaylist = null;
+      document.getElementById("delete-playlist-modal").style.display = "none";
+    }
+
+    async function confirmDeletePlaylist() {
+      if (!pendingDeletePlaylist) return;
+      const { id, name } = pendingDeletePlaylist;
+      const confirmBtn = document.getElementById("confirm-delete-playlist-btn");
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = "Deleting...";
+
+      try {
+        await spotifyFetch(`/playlists/${encodeURIComponent(id)}/followers`, {
+          method: "DELETE",
+        });
+        cachedPlaylists = cachedPlaylists.filter((pl) => pl.id !== id);
+        saveCachedPlaylistsToStorage(cachedPlaylists);
+        closeDeletePlaylistModal();
+        setStatus(`Deleted playlist "${name}"`);
+        await loadPlaylists();
+      } catch (err) {
+        closeDeletePlaylistModal();
+        showError(`Could not delete "${name}": ${err.message}`);
+      } finally {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = "Delete Playlist";
+      }
+    }
+
     function updateShuffleButton() {
       const btn = document.getElementById("shuffle-btn");
       btn.textContent = shuffleEnabled ? "Shuffle: On" : "Shuffle: Off";
@@ -1558,11 +1632,16 @@
             <div class="item-sub">${trackCount}</div>
           </div>
           <div class="item-actions">
-            <button class="secondary">Open</button>
+            <button class="secondary open-btn">Open</button>
+            <button class="danger del-pl-btn">Delete</button>
           </div>
         `;
         div.querySelector(".item-main").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
-        div.querySelector("button").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
+        div.querySelector(".open-btn").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
+        div.querySelector(".del-pl-btn").onclick = (e) => {
+          e.stopPropagation();
+          openDeletePlaylistModal(pl.id, pl.name);
+        };
         container.appendChild(div);
       });
     }
@@ -1665,9 +1744,15 @@
         dlListBtn.textContent = "Download List";
         dlListBtn.onclick = () => downloadPlaylistManifest(playlistName, playableTracks);
 
+        const delPlBtn = document.createElement("button");
+        delPlBtn.className = "danger";
+        delPlBtn.textContent = "Delete Playlist";
+        delPlBtn.onclick = () => openDeletePlaylistModal(playlistId, playlistName);
+
         actionRow.appendChild(playBtn);
         actionRow.appendChild(shufflePlayBtn);
         actionRow.appendChild(dlListBtn);
+        actionRow.appendChild(delPlBtn);
         container.appendChild(actionRow);
 
         if (playableTracks.length === 0) {
@@ -2405,6 +2490,12 @@
     document.getElementById("close-modal-btn").onclick = closePlaylistModal;
     document.getElementById("playlist-modal").onclick = (e) => {
       if (e.target.id === "playlist-modal") closePlaylistModal();
+    };
+    document.getElementById("close-delete-modal-btn").onclick = closeDeletePlaylistModal;
+    document.getElementById("cancel-delete-playlist-btn").onclick = closeDeletePlaylistModal;
+    document.getElementById("confirm-delete-playlist-btn").onclick = confirmDeletePlaylist;
+    document.getElementById("delete-playlist-modal").onclick = (e) => {
+      if (e.target.id === "delete-playlist-modal") closeDeletePlaylistModal();
     };
     document.getElementById("close-details-btn").onclick = closeDetailsModal;
     document.getElementById("details-modal").onclick = (e) => {

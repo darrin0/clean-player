@@ -1542,10 +1542,15 @@
       }
     }
 
-    function openDeletePlaylistModal(playlistId, playlistName) {
+    function openDeletePlaylistModal(playlistId, playlistName, playlistUri = null) {
       clearError();
       if (!playlistId) return;
-      pendingDeletePlaylist = { id: playlistId, name: playlistName || "this playlist" };
+      const matched = cachedPlaylists.find((pl) => pl.id === playlistId);
+      pendingDeletePlaylist = {
+        id: playlistId,
+        name: playlistName || "this playlist",
+        uri: playlistUri || matched?.uri || `spotify:playlist:${playlistId}`,
+      };
       const msgEl = document.getElementById("delete-playlist-msg");
       msgEl.innerHTML = `Are you sure you want to delete <strong>${escapeHtml(pendingDeletePlaylist.name)}</strong>? This will remove it from your Spotify library.`;
       document.getElementById("delete-playlist-modal").style.display = "flex";
@@ -1558,15 +1563,21 @@
 
     async function confirmDeletePlaylist() {
       if (!pendingDeletePlaylist) return;
-      const { id, name } = pendingDeletePlaylist;
+      const { id, name, uri } = pendingDeletePlaylist;
       const confirmBtn = document.getElementById("confirm-delete-playlist-btn");
       confirmBtn.disabled = true;
       confirmBtn.textContent = "Deleting...";
 
       try {
-        await spotifyFetch(`/playlists/${encodeURIComponent(id)}/followers`, {
-          method: "DELETE",
-        });
+        if (uri) {
+          await spotifyFetch(`/me/library?uris=${encodeURIComponent(uri)}`, {
+            method: "DELETE",
+          });
+        } else {
+          await spotifyFetch(`/playlists/${encodeURIComponent(id)}/followers`, {
+            method: "DELETE",
+          });
+        }
         cachedPlaylists = cachedPlaylists.filter((pl) => pl.id !== id);
         saveCachedPlaylistsToStorage(cachedPlaylists);
         closeDeletePlaylistModal();
@@ -1733,20 +1744,10 @@
           </div>
           <div class="item-actions">
             <button class="secondary open-btn">Open</button>
-            <button class="secondary ren-pl-btn">Rename</button>
-            <button class="danger del-pl-btn">Delete</button>
           </div>
         `;
         div.querySelector(".item-main").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
         div.querySelector(".open-btn").onclick = () => loadPlaylistTracks(pl.id, pl.name, pl.uri);
-        div.querySelector(".ren-pl-btn").onclick = (e) => {
-          e.stopPropagation();
-          openRenamePlaylistModal(pl.id, pl.name);
-        };
-        div.querySelector(".del-pl-btn").onclick = (e) => {
-          e.stopPropagation();
-          openDeletePlaylistModal(pl.id, pl.name);
-        };
         container.appendChild(div);
       });
     }
@@ -1857,7 +1858,7 @@
         const delPlBtn = document.createElement("button");
         delPlBtn.className = "danger";
         delPlBtn.textContent = "Delete Playlist";
-        delPlBtn.onclick = () => openDeletePlaylistModal(playlistId, playlistName);
+        delPlBtn.onclick = () => openDeletePlaylistModal(playlistId, playlistName, playlistUri);
 
         actionRow.appendChild(playBtn);
         actionRow.appendChild(shufflePlayBtn);

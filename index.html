@@ -31,22 +31,22 @@
       min-height: 100vh;
       display: flex;
       flex-direction: column;
-      padding: 16px;
-      padding-bottom: 315px;
+      padding: 14px;
+      padding-bottom: 340px;
     }
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 14px;
+      padding-bottom: 10px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 14px;
+      margin-bottom: 10px;
       gap: 8px;
     }
-    h1 { font-size: 1.25rem; font-weight: 700; }
+    h1 { font-size: 1.15rem; font-weight: 700; }
     .header-actions {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       align-items: center;
     }
     button {
@@ -54,31 +54,31 @@
       color: #000;
       border: none;
       border-radius: 999px;
-      padding: 10px 18px;
+      padding: 9px 15px;
       font-weight: 700;
-      font-size: 0.95rem;
+      font-size: 0.9rem;
       cursor: pointer;
     }
     button.secondary {
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 8px 14px;
-      font-size: 0.85rem;
+      padding: 7px 11px;
+      font-size: 0.8rem;
     }
     button.danger {
       background: var(--danger-bg);
       color: var(--danger-text);
       border: 1px solid var(--danger-border);
-      padding: 7px 12px;
-      font-size: 0.8rem;
+      padding: 6px 10px;
+      font-size: 0.76rem;
     }
     button.active-toggle {
       background: var(--accent);
       color: #000;
       border: 1px solid var(--accent);
-      padding: 8px 14px;
-      font-size: 0.85rem;
+      padding: 7px 11px;
+      font-size: 0.8rem;
     }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
     #login-screen {
@@ -95,51 +95,53 @@
     .nav-tabs {
       display: flex;
       gap: 6px;
-      margin-bottom: 14px;
+      margin-bottom: 10px;
     }
     .nav-tabs button {
       flex: 1;
-      border-radius: 10px;
-      padding: 10px 6px;
-      font-size: 0.84rem;
+      border-radius: 8px;
+      padding: 8px 6px;
+      font-size: 0.82rem;
     }
     .status-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 12px;
+      gap: 8px;
+      margin-bottom: 10px;
     }
     .status {
-      font-size: 0.85rem;
+      font-size: 0.8rem;
       color: var(--muted);
-      line-height: 1.35;
+      line-height: 1.3;
     }
     .error-box {
       background: var(--error-bg);
       border: 1px solid var(--error-border);
       color: var(--error-text);
-      padding: 12px 14px;
-      border-radius: 10px;
-      font-size: 0.88rem;
-      line-height: 1.4;
-      margin-bottom: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      line-height: 1.35;
+      margin-bottom: 10px;
       word-break: break-word;
     }
     .action-row {
       display: flex;
-      gap: 10px;
-      margin-bottom: 14px;
+      gap: 8px;
+      margin-bottom: 10px;
       flex-wrap: wrap;
     }
     .action-row button {
       flex: 1;
-      min-width: 110px;
+      min-width: 96px;
+      padding: 8px 10px;
+      font-size: 0.82rem;
     }
     .search-bar {
       display: flex;
       gap: 8px;
-      margin-bottom: 14px;
+      margin-bottom: 10px;
     }
     .search-bar input {
       flex: 1;
@@ -147,8 +149,8 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 10px 16px;
-      font-size: 0.95rem;
+      padding: 9px 14px;
+      font-size: 0.9rem;
       outline: none;
     }
     .search-bar input:focus {
@@ -157,40 +159,40 @@
     .radio-box {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 14px;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
     }
     .radio-label {
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       font-weight: 600;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
       display: block;
     }
     .chip-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 10px;
+      gap: 6px;
+      margin-top: 8px;
     }
     .chip-btn {
       background: #252525;
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 0.8rem;
+      padding: 5px 10px;
+      font-size: 0.76rem;
       font-weight: 600;
     }
     .list-item {
       background: var(--surface);
-      padding: 14px 16px;
-      border-radius: 10px;
-      margin-bottom: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .item-main {
       flex: 1;
@@ -200,26 +202,24 @@
     .item-main:active { opacity: 0.8; }
     .item-actions {
       display: flex;
-      gap: 6px;
+      gap: 5px;
       align-items: center;
       flex-shrink: 0;
-      flex-wrap: wrap;
-      justify-content: flex-end;
     }
     .item-actions button {
-      padding: 7px 10px;
-      font-size: 0.76rem;
+      padding: 6px 8px;
+      font-size: 0.74rem;
     }
     .item-title {
       font-weight: 600;
-      font-size: 1rem;
-      margin-bottom: 4px;
+      font-size: 0.94rem;
+      margin-bottom: 2px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .item-sub {
-      font-size: 0.82rem;
+      font-size: 0.78rem;
       color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
@@ -280,10 +280,10 @@
       right: 0;
       background: #181818;
       border-top: 1px solid var(--border);
-      padding: 12px 16px 14px;
+      padding: 10px 14px 12px;
       display: none;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
       z-index: 20;
     }
     .now-playing {
@@ -291,31 +291,34 @@
     }
     .now-title {
       font-weight: 700;
-      font-size: 1.05rem;
+      font-size: 0.98rem;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .now-artist {
-      font-size: 0.85rem;
+      font-size: 0.8rem;
       color: var(--muted);
-      margin-top: 2px;
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .seek-bar-wrap {
       display: flex;
       align-items: center;
-      gap: 6px;
-      font-size: 0.76rem;
+      gap: 5px;
+      font-size: 0.72rem;
       color: var(--muted);
     }
     .seek-step-btn {
-      padding: 4px 8px !important;
-      font-size: 0.74rem !important;
-      min-width: 44px !important;
+      padding: 3px 7px !important;
+      font-size: 0.7rem !important;
+      min-width: 40px !important;
       border-radius: 999px;
     }
     .seek-time {
-      min-width: 34px;
+      min-width: 32px;
       text-align: center;
       font-variant-numeric: tabular-nums;
     }
@@ -323,36 +326,36 @@
       flex: 1;
       accent-color: var(--accent);
       cursor: pointer;
-      height: 20px;
+      height: 18px;
     }
     .up-next-box {
       background: #202020;
       border: 1px solid #2b2b2b;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.78rem;
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-size: 0.74rem;
       color: var(--muted);
     }
     .up-next-label {
       font-weight: 700;
       color: var(--text);
-      margin-bottom: 4px;
-      font-size: 0.75rem;
+      margin-bottom: 3px;
+      font-size: 0.7rem;
       text-transform: uppercase;
       letter-spacing: 0.03em;
     }
     .up-next-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
     }
     .up-next-item {
+      display: block;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       cursor: pointer;
-      padding: 2px 4px;
-      border-radius: 4px;
+      line-height: 1.25;
     }
     .up-next-item:active {
       background: var(--surface-hover);
@@ -362,13 +365,13 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       flex-wrap: wrap;
     }
     .controls button {
-      min-width: 58px;
-      padding: 7px 10px;
-      font-size: 0.8rem;
+      min-width: 52px;
+      padding: 6px 8px;
+      font-size: 0.76rem;
     }
   </style>
 </head>
@@ -405,10 +408,10 @@
     <div id="error-banner" class="error-box" style="display:none;"></div>
 
     <div id="playlists-view">
-      <div id="view-header" style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-        <h2 id="section-title" style="font-size:1.1rem;">Your Playlists</h2>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button id="new-playlist-btn" class="secondary">+ New Playlist</button>
+      <div id="view-header" style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+        <h2 id="section-title" style="font-size:1.05rem;">Your Playlists</h2>
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <button id="new-playlist-btn" class="secondary">+ New</button>
           <button id="refresh-btn" class="secondary">Refresh</button>
           <button id="back-btn" class="secondary" style="display:none;">All Playlists</button>
         </div>
@@ -459,9 +462,9 @@
     </div>
 
     <div id="recent-view" style="display:none;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h2 style="font-size:1.1rem;">Recently Played</h2>
-        <button id="clear-recent-btn" class="secondary">Clear History</button>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="font-size:1.05rem;">Recently Played</h2>
+        <button id="clear-recent-btn" class="secondary">Clear</button>
       </div>
       <div id="recent-results"></div>
     </div>
@@ -613,24 +616,6 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    function downloadSongManifest(track) {
-      if (!track) return;
-      const full = trackLookupByUri.get(track.uri) || track;
-      const artists = (full.artists || []).map((a) => a.name).join(", ") || "Unknown Artist";
-      const lines = [
-        "Clean Music Player - Song Info (DRM-free audio download is not supported by Spotify Web SDK)",
-        `Title: ${full.name || "Untitled Track"}`,
-        `Artist(s): ${artists}`,
-        `Album: ${full.album?.name || "—"}`,
-        `Release Date: ${full.album?.release_date || "—"}`,
-        `Duration: ${formatDuration(full.duration_ms)}`,
-        `Explicit: ${full.explicit === true ? "Yes" : "No"}`,
-        `Spotify URI: ${full.uri || "—"}`,
-      ];
-      triggerTextFileDownload(`${slugifyFilename(full.name)}-info.txt`, lines.join("\n"));
-      setStatus(`Downloaded song info for "${full.name || "Track"}"`);
-    }
-
     function downloadPlaylistManifest(playlistTitle, tracks) {
       const list = Array.isArray(tracks) ? tracks : [];
       const lines = [
@@ -711,7 +696,6 @@
             <div class="item-sub">${escapeHtml(artists)}</div>
           </div>
           <div class="item-actions">
-            <button class="secondary dl-btn">Download</button>
             <button class="secondary info-btn">Details</button>
             <button class="secondary radio-btn">Radio</button>
             <button class="secondary add-btn">+ Add</button>
@@ -720,10 +704,6 @@
         `;
         div.querySelector(".item-main").onclick = () => playTrackList(recentlyPlayedTracks, index);
         div.querySelector(".play-btn").onclick = () => playTrackList(recentlyPlayedTracks, index);
-        div.querySelector(".dl-btn").onclick = (e) => {
-          e.stopPropagation();
-          downloadSongManifest(track);
-        };
         div.querySelector(".info-btn").onclick = (e) => {
           e.stopPropagation();
           openSongDetails(track);
@@ -1455,7 +1435,6 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
-              <button class="secondary dl-btn">Download</button>
               <button class="secondary info-btn">Details</button>
               <button class="secondary radio-btn">Radio</button>
               <button class="danger">Remove</button>
@@ -1463,10 +1442,6 @@
           `;
           div.querySelector(".item-main").onclick = () =>
             playPlaylistCollection(playlistUri, playableTracks, index, shuffleEnabled);
-          div.querySelector(".dl-btn").onclick = (e) => {
-            e.stopPropagation();
-            downloadSongManifest(track);
-          };
           div.querySelector(".info-btn").onclick = (e) => {
             e.stopPropagation();
             openSongDetails(track);
@@ -1656,7 +1631,6 @@
               <div class="item-sub">${escapeHtml(artists)}</div>
             </div>
             <div class="item-actions">
-              <button class="secondary dl-btn">Download</button>
               <button class="secondary info-btn">Details</button>
               <button class="secondary radio-btn">Radio</button>
               <button class="secondary add-btn">+ Add</button>
@@ -1665,10 +1639,6 @@
           `;
           div.querySelector(".item-main").onclick = () => playTrackList(cleanTracks, index);
           div.querySelector(".play-btn").onclick = () => playTrackList(cleanTracks, index);
-          div.querySelector(".dl-btn").onclick = (e) => {
-            e.stopPropagation();
-            downloadSongManifest(track);
-          };
           div.querySelector(".info-btn").onclick = (e) => {
             e.stopPropagation();
             openSongDetails(track);
@@ -1734,7 +1704,6 @@
             <div class="item-sub">${escapeHtml(artists)}</div>
           </div>
           <div class="item-actions">
-            <button class="secondary dl-btn">Download</button>
             <button class="secondary info-btn">Details</button>
             <button class="secondary add-btn">+ Add</button>
             <button class="secondary play-btn">Play</button>
@@ -1742,10 +1711,6 @@
         `;
         div.querySelector(".item-main").onclick = () => playTrackList(curatedStationTracks, index);
         div.querySelector(".play-btn").onclick = () => playTrackList(curatedStationTracks, index);
-        div.querySelector(".dl-btn").onclick = (e) => {
-          e.stopPropagation();
-          downloadSongManifest(track);
-        };
         div.querySelector(".info-btn").onclick = (e) => {
           e.stopPropagation();
           openSongDetails(track);

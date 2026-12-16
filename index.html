@@ -289,14 +289,15 @@
     }
     .nav-tabs {
       display: flex;
-      gap: 6px;
+      gap: 4px;
       margin-bottom: 10px;
     }
     .nav-tabs button {
       flex: 1;
       border-radius: 8px;
-      padding: 8px 6px;
-      font-size: 0.82rem;
+      padding: 8px 4px;
+      font-size: 0.76rem;
+      white-space: nowrap;
     }
     .status-row {
       display: flex;
@@ -668,7 +669,7 @@
 
   <div id="login-screen">
     <h2>Sign in to Spotify</h2>
-    <p>Plays your saved playlists, searched songs, and curated stations with zero album art or video.</p>
+    <p>Plays your saved playlists, searched songs, podcasts, and curated stations with zero album art or video.</p>
     <div id="login-error" class="error-box" style="display:none; text-align:left;"></div>
     <button id="login-btn">Connect Spotify</button>
   </div>
@@ -677,6 +678,7 @@
     <div class="nav-tabs">
       <button id="tab-playlists-btn" class="active-toggle">Playlists</button>
       <button id="tab-search-btn" class="secondary">Search</button>
+      <button id="tab-podcasts-btn" class="secondary">Podcasts</button>
       <button id="tab-radio-btn" class="secondary">Radio</button>
       <button id="tab-recent-btn" class="secondary">Recent</button>
     </div>
@@ -712,6 +714,27 @@
         <button type="submit">Search</button>
       </form>
       <div id="search-results"></div>
+    </div>
+
+    <div id="podcasts-view" style="display:none;">
+      <form id="podcast-search-form" class="search-bar">
+        <input
+          id="podcast-search-input"
+          type="search"
+          placeholder="Search Spotify podcasts..."
+          autocomplete="off"
+          autocorrect="off"
+        />
+        <button type="submit">Search</button>
+      </form>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+        <h2 id="podcast-section-title" style="font-size:1.05rem;">Saved Podcasts</h2>
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <button id="podcast-saved-btn" class="secondary">Saved Shows</button>
+          <button id="podcast-back-btn" class="secondary" style="display:none;">Back to Shows</button>
+        </div>
+      </div>
+      <div id="podcast-results"></div>
     </div>
 
     <div id="radio-view" style="display:none;">
@@ -804,7 +827,7 @@
   <div id="details-modal" class="modal-backdrop">
     <div class="modal-card">
       <div class="modal-header">
-        <div class="modal-title">Song Details</div>
+        <div class="modal-title">Details</div>
         <button id="close-details-btn" class="secondary">Close</button>
       </div>
       <div id="details-body"></div>
@@ -827,7 +850,7 @@
   <div id="player-bar" class="player-bar">
     <div class="now-playing-row">
       <div class="now-playing">
-        <div id="track-name" class="now-title">Select a playlist, song, or station</div>
+        <div id="track-name" class="now-title">Select a playlist, song, podcast, or station</div>
         <div id="track-artist" class="now-artist">—</div>
       </div>
       <button id="now-details-btn" class="secondary now-details-btn">Details</button>
@@ -880,6 +903,7 @@
       "streaming",
       "user-read-email",
       "user-read-private",
+      "user-library-read",
       "playlist-read-private",
       "playlist-read-collaborative",
       "playlist-modify-public",
@@ -932,6 +956,9 @@
     let currentPlaylistName = "";
     let currentPlaylistUri = null;
     let currentPlaylistTracks = [];
+    let currentPodcastShows = [];
+    let currentPodcastEpisodes = [];
+    let currentPodcastShowName = "";
     let pendingDeletePlaylist = null;
     let pendingRenamePlaylist = null;
     let cachedPlaylists = loadCachedPlaylistsFromStorage();
@@ -948,6 +975,10 @@
     let seekPollInterval = null;
 
     indexTracks(recentlyPlayedTracks);
+
+    function isEpisodeUri(uri) {
+      return typeof uri === "string" && uri.startsWith("spotify:episode:");
+    }
 
     function loadLyricMuteSettingFromStorage() {
       try {
@@ -1022,6 +1053,9 @@
       if (currentSyncedTrackUri === track.uri) return;
       currentSyncedTrackUri = track.uri;
       syncedLyricLines = [];
+
+      // Skip lyric lookup on podcast episodes
+      if (isEpisodeUri(track.uri)) return;
 
       const full = trackLookupByUri.get(track.uri) || track;
       const title = full.name || track.name || "";
@@ -1262,7 +1296,7 @@
     function renderRecentTracks() {
       const container = document.getElementById("recent-results");
       if (!recentlyPlayedTracks.length) {
-        container.innerHTML = "<div class='status'>No recently played songs yet. Play a track from Playlists, Search, or Radio to build history.</div>";
+        container.innerHTML = "<div class='status'>No recently played items yet. Play a song, playlist, or podcast episode to build history.</div>";
         return;
       }
 
@@ -1270,29 +1304,35 @@
       recentlyPlayedTracks.forEach((track, index) => {
         const artists = (track.artists || []).map((a) => a.name).join(", ");
         const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
+        const isEp = isEpisodeUri(track.uri);
         const div = document.createElement("div");
         div.className = "list-item";
         div.innerHTML = `
           <div class="item-main">
-            <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
-            <div class="item-sub">${escapeHtml(artists)}</div>
+            <div class="item-title">${escapeHtml(track.name || "Untitled")}</div>
+            <div class="item-sub">${escapeHtml(isEp ? (artists || "Podcast Episode") : artists)}</div>
           </div>
           <div class="item-actions">
-            <button class="secondary radio-btn">Radio</button>
-            <button class="secondary add-btn">+ Add</button>
+            ${isEp ? "" : '<button class="secondary radio-btn">Radio</button><button class="secondary add-btn">+ Add</button>'}
             <button class="secondary play-btn">Play</button>
           </div>
         `;
         div.querySelector(".item-main").onclick = () => playTrackList(recentlyPlayedTracks, index);
         div.querySelector(".play-btn").onclick = () => playTrackList(recentlyPlayedTracks, index);
-        div.querySelector(".radio-btn").onclick = (e) => {
-          e.stopPropagation();
-          openRadioFromSong(track, primaryArtist);
-        };
-        div.querySelector(".add-btn").onclick = (e) => {
-          e.stopPropagation();
-          openAddToPlaylistModal(track);
-        };
+        const radioBtn = div.querySelector(".radio-btn");
+        if (radioBtn) {
+          radioBtn.onclick = (e) => {
+            e.stopPropagation();
+            openRadioFromSong(track, primaryArtist);
+          };
+        }
+        const addBtn = div.querySelector(".add-btn");
+        if (addBtn) {
+          addBtn.onclick = (e) => {
+            e.stopPropagation();
+            openAddToPlaylistModal(track);
+          };
+        }
         container.appendChild(div);
       });
     }
@@ -1376,7 +1416,7 @@
             method: "PUT",
           });
         } catch (err) {
-          showError("Could not seek within song: " + err.message);
+          showError("Could not seek within playback: " + err.message);
         }
       }
     }
@@ -1555,11 +1595,162 @@
       if (!res.ok) {
         const apiMsg = json?.error?.message || res.statusText || "Unknown API error";
         if (res.status === 403) {
-          throw new Error(`403 Forbidden (${apiMsg}). Verify you own or collaborate on this playlist, the account is in Developer Dashboard > User Management, and you logged out/in after scope updates.`);
+          throw new Error(`403 Forbidden (${apiMsg}). Verify permissions/User Management and log out/in after scope updates.`);
         }
         throw new Error(`HTTP ${res.status}: ${apiMsg}`);
       }
       return json;
+    }
+
+    // --- Podcasts (Spotify Shows & Episodes) ---
+    function renderPodcastShows(shows, container) {
+      container.innerHTML = "";
+      if (!shows || shows.length === 0) {
+        container.innerHTML = "<div class='status'>No shows found. Try searching for a podcast above.</div>";
+        return;
+      }
+      shows.forEach((show) => {
+        if (!show || !show.id) return;
+        const publisher = show.publisher || "Podcast";
+        const total = typeof show.total_episodes === "number" ? ` • ${show.total_episodes} episodes` : "";
+        const div = document.createElement("div");
+        div.className = "list-item";
+        div.innerHTML = `
+          <div class="item-main">
+            <div class="item-title">${escapeHtml(show.name || "Untitled Show")}</div>
+            <div class="item-sub">${escapeHtml(publisher + total)}</div>
+          </div>
+          <div class="item-actions">
+            <button class="secondary open-show-btn">Episodes</button>
+          </div>
+        `;
+        div.querySelector(".item-main").onclick = () => loadShowEpisodes(show.id, show.name, show.publisher || "");
+        div.querySelector(".open-show-btn").onclick = () => loadShowEpisodes(show.id, show.name, show.publisher || "");
+        container.appendChild(div);
+      });
+    }
+
+    async function loadSavedPodcasts() {
+      clearError();
+      document.getElementById("podcast-section-title").textContent = "Saved Podcasts";
+      document.getElementById("podcast-back-btn").style.display = "none";
+      const container = document.getElementById("podcast-results");
+      container.innerHTML = "<div class='status'>Loading saved podcasts...</div>";
+
+      try {
+        const data = await spotifyFetch("/me/shows?limit=50");
+        const items = (data && data.items) || [];
+        currentPodcastShows = items
+          .map((entry) => entry.show || entry)
+          .filter((show) => show && show.id && show.explicit !== true);
+        renderPodcastShows(currentPodcastShows, container);
+      } catch (err) {
+        container.innerHTML = "";
+        showError("Could not load saved podcasts (tap Log Out & sign back in once for library permission): " + err.message);
+      }
+    }
+
+    async function searchPodcastShows(query) {
+      clearError();
+      const trimmed = (query || "").trim();
+      const container = document.getElementById("podcast-results");
+      if (!trimmed) {
+        await loadSavedPodcasts();
+        return;
+      }
+
+      document.getElementById("podcast-section-title").textContent = `Search: "${trimmed}"`;
+      document.getElementById("podcast-back-btn").style.display = "inline-block";
+      container.innerHTML = "<div class='status'>Searching podcasts...</div>";
+
+      try {
+        const data = await spotifyFetch(`/search?q=${encodeURIComponent(trimmed)}&type=show&limit=25`);
+        const rawShows = (data && data.shows && data.shows.items) || [];
+        const cleanShows = rawShows.filter((show) => show && show.id && show.explicit !== true);
+        const hiddenCount = rawShows.length - cleanShows.length;
+        currentPodcastShows = cleanShows;
+        renderPodcastShows(cleanShows, container);
+        if (hiddenCount > 0) {
+          const note = document.createElement("div");
+          note.className = "status";
+          note.style.marginTop = "6px";
+          note.textContent = `${hiddenCount} explicit show${hiddenCount === 1 ? "" : "s"} hidden`;
+          container.appendChild(note);
+        }
+      } catch (err) {
+        container.innerHTML = "";
+        showError("Podcast search failed: " + err.message);
+      }
+    }
+
+    async function loadShowEpisodes(showId, showName, publisherName) {
+      clearError();
+      currentPodcastShowName = showName || "Podcast";
+      document.getElementById("podcast-section-title").textContent = currentPodcastShowName;
+      document.getElementById("podcast-back-btn").style.display = "inline-block";
+      const container = document.getElementById("podcast-results");
+      container.innerHTML = "<div class='status'>Loading episodes...</div>";
+
+      try {
+        const data = await spotifyFetch(`/shows/${encodeURIComponent(showId)}/episodes?limit=50`);
+        const rawEpisodes = (data && data.items) || [];
+        const cleanEpisodes = rawEpisodes.filter((ep) => ep && ep.uri && ep.explicit !== true);
+        const hiddenCount = rawEpisodes.length - cleanEpisodes.length;
+
+        const normalizedEpisodes = cleanEpisodes.map((ep) => ({
+          uri: ep.uri,
+          name: ep.name || "Untitled Episode",
+          artists: [{ name: showName || publisherName || "Podcast" }],
+          album: {
+            name: showName || "Podcast",
+            release_date: ep.release_date || "—",
+          },
+          duration_ms: ep.duration_ms || 0,
+          explicit: false,
+        }));
+
+        currentPodcastEpisodes = normalizedEpisodes;
+        indexTracks(normalizedEpisodes);
+        container.innerHTML = "";
+
+        if (hiddenCount > 0) {
+          const note = document.createElement("div");
+          note.className = "status";
+          note.style.marginBottom = "8px";
+          note.textContent = `Showing ${normalizedEpisodes.length} clean episodes (${hiddenCount} explicit hidden)`;
+          container.appendChild(note);
+        }
+
+        if (normalizedEpisodes.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "status";
+          empty.textContent = "No clean episodes found for this show.";
+          container.appendChild(empty);
+          return;
+        }
+
+        normalizedEpisodes.forEach((ep, index) => {
+          const rel = ep.album?.release_date && ep.album.release_date !== "—" ? `${ep.album.release_date} • ` : "";
+          const sub = `${rel}${formatDuration(ep.duration_ms)}`;
+          const div = document.createElement("div");
+          div.className = "list-item";
+          div.innerHTML = `
+            <div class="item-main">
+              <div class="item-title">${escapeHtml(ep.name)}</div>
+              <div class="item-sub">${escapeHtml(sub)}</div>
+            </div>
+            <div class="item-actions">
+              <button class="secondary play-ep-btn">Play</button>
+            </div>
+          `;
+          div.querySelector(".item-main").onclick = () => playTrackList(normalizedEpisodes, index);
+          div.querySelector(".play-ep-btn").onclick = () => playTrackList(normalizedEpisodes, index);
+          container.appendChild(div);
+        });
+      } catch (err) {
+        container.innerHTML = "";
+        showError("Could not load episodes: " + err.message);
+      }
     }
 
     async function openDevicesModal() {
@@ -1697,7 +1888,7 @@
             return {
               queueIndex: idx + 1 + offset,
               uri: full?.uri || (typeof item === "string" ? item : ""),
-              name: full?.name || (typeof item === "string" ? item : "Untitled Track"),
+              name: full?.name || (typeof item === "string" ? item : "Untitled"),
               artists: (full?.artists || []).map((a) => a.name).join(", "),
             };
           });
@@ -1705,7 +1896,7 @@
       }
 
       if (upcoming.length === 0) {
-        const fallbackPools = [curatedStationTracks, currentPlaylistTracks];
+        const fallbackPools = [curatedStationTracks, currentPlaylistTracks, currentPodcastEpisodes];
         for (const list of fallbackPools) {
           if (!Array.isArray(list) || list.length === 0) continue;
           const idx = resolveQueueIndex(list, currentUri, -1);
@@ -1718,7 +1909,7 @@
               return {
                 queueIndex: idx + 1 + offset,
                 uri: full?.uri || (typeof item === "string" ? item : ""),
-                name: full?.name || (typeof item === "string" ? item : "Untitled Track"),
+                name: full?.name || (typeof item === "string" ? item : "Untitled"),
                 artists: (full?.artists || []).map((a) => a.name).join(", "),
               };
             });
@@ -1731,13 +1922,13 @@
         for (const t of state.track_window.next_tracks) {
           if (!t) continue;
           const artists = (t.artists || []).map((a) => a.name).join(", ");
-          upcoming.push({ queueIndex: -1, uri: t.uri || "", name: t.name || "Untitled Track", artists });
+          upcoming.push({ queueIndex: -1, uri: t.uri || "", name: t.name || "Untitled", artists });
           if (upcoming.length >= 3) break;
         }
       }
 
       if (upcoming.length === 0) {
-        listEl.innerHTML = `<div class="up-next-item" style="cursor:default;">No upcoming tracks queued yet</div>`;
+        listEl.innerHTML = `<div class="up-next-item" style="cursor:default;">No upcoming items queued yet</div>`;
         applyNext3CollapseState();
         return;
       }
@@ -1835,21 +2026,20 @@
     function openSongDetails(track) {
       if (!track) return;
       const full = trackLookupByUri.get(track.uri) || track;
+      const isEp = isEpisodeUri(full.uri);
       const artists = (full.artists || []).map((a) => a.name).join(", ") || "—";
       const albumName = full.album?.name || "—";
       const releaseDate = full.album?.release_date || "—";
       const duration = formatDuration(full.duration_ms);
-      const trackNum = typeof full.track_number === "number" ? String(full.track_number) : "—";
       const explicitLabel = full.explicit === true ? "Explicit" : "Clean";
       const uriLabel = full.uri || "—";
 
       const rows = [
-        ["Song Title", full.name || "Untitled Track"],
-        ["Artist(s)", artists],
-        ["Album", albumName],
+        [isEp ? "Episode Title" : "Song Title", full.name || "Untitled"],
+        [isEp ? "Show" : "Artist(s)", artists],
+        [isEp ? "Podcast" : "Album", albumName],
         ["Release Date", releaseDate],
         ["Duration", duration],
-        ["Track #", trackNum],
         ["Content Rating", explicitLabel],
         ["Spotify URI", uriLabel],
       ];
@@ -2820,26 +3010,34 @@
       clearError();
       const playlistsTab = document.getElementById("tab-playlists-btn");
       const searchTab = document.getElementById("tab-search-btn");
+      const podcastsTab = document.getElementById("tab-podcasts-btn");
       const radioTab = document.getElementById("tab-radio-btn");
       const recentTab = document.getElementById("tab-recent-btn");
 
       const playlistsView = document.getElementById("playlists-view");
       const searchView = document.getElementById("search-view");
+      const podcastsView = document.getElementById("podcasts-view");
       const radioView = document.getElementById("radio-view");
       const recentView = document.getElementById("recent-view");
 
       playlistsTab.className = tabName === "playlists" ? "active-toggle" : "secondary";
       searchTab.className = tabName === "search" ? "active-toggle" : "secondary";
+      podcastsTab.className = tabName === "podcasts" ? "active-toggle" : "secondary";
       radioTab.className = tabName === "radio" ? "active-toggle" : "secondary";
       recentTab.className = tabName === "recent" ? "active-toggle" : "secondary";
 
       playlistsView.style.display = tabName === "playlists" ? "block" : "none";
       searchView.style.display = tabName === "search" ? "block" : "none";
+      podcastsView.style.display = tabName === "podcasts" ? "block" : "none";
       radioView.style.display = tabName === "radio" ? "block" : "none";
       recentView.style.display = tabName === "recent" ? "block" : "none";
 
       if (tabName === "search") {
         document.getElementById("search-input").focus();
+      } else if (tabName === "podcasts") {
+        if (!currentPodcastShows.length && !currentPodcastEpisodes.length) {
+          loadSavedPodcasts();
+        }
       } else if (tabName === "radio") {
         document.getElementById("radio-input").focus();
       } else if (tabName === "recent") {
@@ -2938,7 +3136,7 @@
             renderNextThreeSongs(state);
             checkPlaylistEndAutoRadio(state);
 
-            if (autoExtendEnabled && curatedStationTracks.length > 0 && current.uri) {
+            if (autoExtendEnabled && curatedStationTracks.length > 0 && current.uri && !isEpisodeUri(current.uri)) {
               const idx = resolveQueueIndex(curatedStationTracks, current.uri, activeQueueIndex);
               if (idx !== -1 && idx >= curatedStationTracks.length - 3) {
                 extendCuratedStation(true);
@@ -3013,12 +3211,23 @@
     };
     document.getElementById("tab-playlists-btn").onclick = () => setActiveTab("playlists");
     document.getElementById("tab-search-btn").onclick = () => setActiveTab("search");
+    document.getElementById("tab-podcasts-btn").onclick = () => setActiveTab("podcasts");
     document.getElementById("tab-radio-btn").onclick = () => setActiveTab("radio");
     document.getElementById("tab-recent-btn").onclick = () => setActiveTab("recent");
     document.getElementById("clear-recent-btn").onclick = clearRecentTracks;
     document.getElementById("new-playlist-btn").onclick = createNewPlaylist;
     document.getElementById("back-btn").onclick = loadPlaylists;
     document.getElementById("refresh-btn").onclick = loadPlaylists;
+    document.getElementById("podcast-search-form").onsubmit = (e) => {
+      e.preventDefault();
+      searchPodcastShows(document.getElementById("podcast-search-input").value);
+    };
+    document.getElementById("podcast-saved-btn").onclick = loadSavedPodcasts;
+    document.getElementById("podcast-back-btn").onclick = () => {
+      document.getElementById("podcast-section-title").textContent = "Podcast Shows";
+      document.getElementById("podcast-back-btn").style.display = "none";
+      renderPodcastShows(currentPodcastShows, document.getElementById("podcast-results"));
+    };
     document.getElementById("auto-extend-btn").onclick = toggleAutoExtend;
     document.getElementById("shuffle-btn").onclick = toggleShuffle;
     document.getElementById("repeat-btn").onclick = toggleRepeatMode;

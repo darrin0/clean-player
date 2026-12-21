@@ -189,14 +189,19 @@ function startSeekPolling() {
   if (seekPollInterval) clearInterval(seekPollInterval);
   seekPollInterval = setInterval(async () => {
     if (currentRssEpisodeObj) return;
-    if (!player || isPaused || isSeeking) return;
+    if (!player || isSeeking) return;
     try {
       const st = await player.getCurrentState();
       if (st && st.track_window && st.track_window.current_track) {
-        currentDurationMs = st.duration || st.track_window.current_track.duration_ms || currentDurationMs;
-        currentPositionMs = typeof st.position === "number" ? st.position : currentPositionMs;
-        updateSeekDisplay(currentPositionMs, currentDurationMs);
-        await evaluateSyncedLyricAutoMute(currentPositionMs);
+        if (!st.paused) {
+          currentDurationMs = st.duration || st.track_window.current_track.duration_ms || currentDurationMs;
+          currentPositionMs = typeof st.position === "number" ? st.position : currentPositionMs;
+          updateSeekDisplay(currentPositionMs, currentDurationMs);
+          await evaluateSyncedLyricAutoMute(currentPositionMs);
+        } else {
+          // Watchdog: if music unexpectedly paused at track end and the user did not press Pause, keep music going
+          checkContinuousPlaybackWatchdog(st);
+        }
       }
     } catch (e) {}
   }, 250);
@@ -521,7 +526,7 @@ async function transferPlaybackToDevice(newDeviceId, label) {
   }
 }
 
-// --- Up Next Queue & Auto-Radio on Playlist End ---
+// --- Up Next Queue, Relink-Safe Matching & Never-Stop Auto-Mix Engine ---
 function applyNext3CollapseState() {
   const listEl = document.getElementById("up-next-list");
   const btnEl = document.getElementById("toggle-next3-btn");
@@ -538,51 +543,340 @@ function toggleNext3Box(e) {
   applyNext3CollapseState();
 }
 
-function resolveQueueIndex(list, currentUri, preferredIdx) {
-  if (!Array.isArray(list) || list.length === 0) return -1;
-  if (!currentUri) return preferredIdx >= 0 && preferredIdx < list.length ? preferredIdx : 0;
+function normalizeTrackSignature(track) {
+  if (!track || typeof track === "string") return "";
+  const name = String(track.name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const artist = String(track.artists?.[0]?.name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return name ? `${name}::${artist}` : "";
+}
 
-  const checkOffsets = [0, 1, -1, 2];
+function getCandidateUris(trackOrUri) {
+  if (!trackOrUri) return [];
+  if (typeof trackOrUri === "string") return [trackOrUri];
+  const uris = [];
+  if (trackOrUri.uri) uris.push(trackOrUri.uri);
+  if (trackOrUri.linked_from && trackOrUri.linked_from.uri) {
+    uris.push(trackOrUri.linked_from.uri);
+  }
+  return uris;
+}
+
+function queueItemMatchesTrack(item, candidateUris, targetSig) {
+  if (!item) return false;
+  const itemUri = typeof item === "string" ? item : item.uri;
+  const linkedUri = typeof item === "object" && item.linked_from ? item.linked_from.uri : null;
+  if (candidateUris.length > 0) {
+    if (itemUri && candidateUris.includes(itemUri)) return true;
+    if (linkedUri && candidateUris.includes(linkedUri)) return true;
+  }
+  if (targetSig && typeof item === "object") {
+    const full = trackLookupByUri.get(item.uri) || item;
+    if (normalizeTrackSignature(full) === targetSig) return true;
+  }
+  return false;
+}
+
+// Match current track inside a queue even when Spotify relinks a track to an alternate regional/album URI
+function resolveQueueIndex(list, currentTrackOrUri, preferredIdx) {
+  if (!Array.isArray(list) || list.length === 0) return -1;
+  const candidateUris = getCandidateUris(currentTrackOrUri);
+  const trackObj = typeof currentTrackOrUri === "object" ? currentTrackOrUri : trackLookupByUri.get(currentTrackOrUri);
+  const targetSig = normalizeTrackSignature(trackObj);
+
+  if (candidateUris.length === 0 && !targetSig) {
+    return preferredIdx >= 0 && preferredIdx < list.length ? preferredIdx : 0;
+  }
+
+  // First pass: check exact URI / linked_from URI around preferredIdx, then forward, then full scan
+  const checkOffsets = [0, 1, -1, 2, -2];
   for (const delta of checkOffsets) {
     const candidateIdx = preferredIdx + delta;
     if (candidateIdx >= 0 && candidateIdx < list.length) {
-      const itemUri = typeof list[candidateIdx] === "string" ? list[candidateIdx] : list[candidateIdx].uri;
-      if (itemUri === currentUri) return candidateIdx;
+      if (queueItemMatchesTrack(list[candidateIdx], candidateUris, "")) return candidateIdx;
     }
   }
-
   if (preferredIdx >= 0) {
     for (let i = preferredIdx; i < list.length; i++) {
-      const itemUri = typeof list[i] === "string" ? list[i] : list[i].uri;
-      if (itemUri === currentUri) return i;
+      if (queueItemMatchesTrack(list[i], candidateUris, "")) return i;
+    }
+  }
+  const exactFullIdx = list.findIndex((item) => queueItemMatchesTrack(item, candidateUris, ""));
+  if (exactFullIdx >= 0) return exactFullIdx;
+
+  // Second pass: normalized title + primary artist fallback for relinked Spotify tracks
+  if (targetSig) {
+    for (const delta of checkOffsets) {
+      const candidateIdx = preferredIdx + delta;
+      if (candidateIdx >= 0 && candidateIdx < list.length) {
+        if (queueItemMatchesTrack(list[candidateIdx], [], targetSig)) return candidateIdx;
+      }
+    }
+    return list.findIndex((item) => queueItemMatchesTrack(item, [], targetSig));
+  }
+  return -1;
+}
+
+function isMusicTrack(track) {
+  if (!track || !track.uri) return false;
+  return !isEpisodeUri(track.uri) && !isRssEpisodeUri(track.uri);
+}
+
+// Seamlessly append upcoming tracks into Spotify's live playback queue via POST /me/player/queue (zero audio interruption)
+async function enqueueUpcomingSpotifyTracks(fromIndex, maxToSend = 6) {
+  const activeDev = getActiveTargetDeviceId();
+  if (!activeDev || !Array.isArray(activeQueueTracks) || activeQueueTracks.length === 0) return 0;
+
+  const startIdx = Math.max(fromIndex, spotifyEnqueuedIndex);
+  const endIdx = Math.min(activeQueueTracks.length, startIdx + maxToSend);
+  let sent = 0;
+
+  for (let i = startIdx; i < endIdx; i++) {
+    const tr = activeQueueTracks[i];
+    if (!tr || !tr.uri || !isMusicTrack(tr)) continue;
+    try {
+      await spotifyFetch(
+        `/me/player/queue?uri=${encodeURIComponent(tr.uri)}&device_id=${encodeURIComponent(activeDev)}`,
+        { method: "POST" }
+      );
+      spotifyEnqueuedIndex = i + 1;
+      sent += 1;
+    } catch (e) {
+      // Stop enqueuing on transient API error; watchdog/next batch will retry cleanly
+      break;
+    }
+  }
+  return sent;
+}
+
+// Multi-tier clean track finder so Auto-Mix ALWAYS finds fresh songs and never runs dry
+async function fetchCleanContinuationTracks(seedTrack, existingUrisSet, countTarget = 12) {
+  const seedFull = (seedTrack && seedTrack.uri && trackLookupByUri.get(seedTrack.uri)) || seedTrack || currentPlayingTrack;
+  const primaryArtist = (seedFull?.artists && seedFull.artists[0] && seedFull.artists[0].name) || "";
+  const trackTitle = seedFull?.name || "";
+
+  extendWave += 1;
+  const waveTerms = [
+    "acoustic", "indie", "alternative", "hits", "essentials",
+    "chill", "unplugged", "rock", "pop", "favorites", "throwback", "sessions"
+  ];
+  const termA = waveTerms[(extendWave - 1) % waveTerms.length];
+  const termB = waveTerms[(extendWave + 3) % waveTerms.length];
+
+  const tier1Queries = [];
+  if (primaryArtist) {
+    tier1Queries.push(primaryArtist, `${primaryArtist} ${termA}`, `${primaryArtist} ${termB}`);
+  } else if (curatedStationQuery) {
+    tier1Queries.push(`${curatedStationQuery} ${termA}`, `${curatedStationQuery} ${termB}`, curatedStationQuery);
+  } else if (trackTitle) {
+    tier1Queries.push(trackTitle, `${trackTitle} ${termA}`);
+  }
+
+  // Gather secondary artists from current queue or recent history for richer variety
+  const recentArtists = [];
+  const pool = [...activeQueueTracks.slice(-10), ...recentlyPlayedTracks.slice(0, 10)];
+  for (const item of pool) {
+    const a = item?.artists?.[0]?.name;
+    if (a && a !== primaryArtist && !recentArtists.includes(a)) {
+      recentArtists.push(a);
+    }
+    if (recentArtists.length >= 2) break;
+  }
+
+  const tier2Queries = recentArtists.map((a) => `${a} ${termA}`);
+  const evergreenPools = [
+    "acoustic favorites",
+    "feel good hits",
+    "indie chill",
+    "classic rock essentials",
+    "upbeat pop hits",
+    "chill instrumental",
+    "90s alternative hits",
+    "singer songwriter essentials"
+  ];
+  const evergreenQuery = evergreenPools[(extendWave - 1) % evergreenPools.length];
+
+  const collected = [];
+  const seenLocal = new Set(existingUrisSet || []);
+
+  const absorb = (responses, allowSessionRepeats = false) => {
+    responses.forEach((res) => {
+      (res.clean || []).forEach((tr) => {
+        if (!isCleanTrack(tr)) return;
+        if (seenLocal.has(tr.uri)) return;
+        if (!allowSessionRepeats && sessionPlayedUris.has(tr.uri)) return;
+        seenLocal.add(tr.uri);
+        collected.push(tr);
+      });
+    });
+  };
+
+  // Tier 1: Direct artist / station continuation
+  if (tier1Queries.length > 0) {
+    const r1 = await Promise.all(
+      tier1Queries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
+    );
+    absorb(r1, false);
+  }
+
+  // Tier 2: Secondary queue/recent artists + evergreen clean hits if Tier 1 returned too few tracks
+  if (collected.length < countTarget) {
+    const t2List = [...tier2Queries, evergreenQuery, evergreenPools[(extendWave + 2) % evergreenPools.length]];
+    const r2 = await Promise.all(
+      t2List.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
+    );
+    absorb(r2, false);
+    if (collected.length < 4) {
+      absorb(r2, true);
     }
   }
 
-  return list.findIndex((item) => (typeof item === "string" ? item : item.uri) === currentUri);
+  // Shuffle the new batch slightly so continuation feels organic
+  for (let i = collected.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [collected[i], collected[j]] = [collected[j], collected[i]];
+  }
+
+  return collected.slice(0, Math.max(countTarget, 12));
+}
+
+// Proactively keep at least 4 upcoming clean songs queued ahead so Up Next always shows 3 tracks and music never stops
+async function ensureUpcomingQueueStocked(reason = "auto", forceEnqueue = true) {
+  if (isToppingUpQueue || !autoExtendEnabled || repeatMode !== "off") return [];
+  if (currentRssEpisodeObj) return [];
+  if (!navigator.onLine) return [];
+
+  const activeTrack = currentPlayingTrack || activeQueueTracks[activeQueueIndex] || null;
+  if (!activeTrack || !isMusicTrack(activeTrack)) return [];
+
+  const idx = resolveQueueIndex(activeQueueTracks, activeTrack, activeQueueIndex);
+  if (idx >= 0) {
+    activeQueueIndex = idx;
+  }
+  const remainingCount = idx >= 0 ? Math.max(0, activeQueueTracks.length - 1 - idx) : 0;
+
+  // If we already have plenty of tracks in activeQueueTracks, just make sure Spotify's live queue has the next few queued
+  if (remainingCount >= 4) {
+    if (forceEnqueue && spotifyEnqueuedIndex < Math.min(activeQueueTracks.length, idx + 6)) {
+      await enqueueUpcomingSpotifyTracks(idx + 1, 5);
+    }
+    return [];
+  }
+
+  isToppingUpQueue = true;
+  renderNextThreeSongs(null);
+
+  try {
+    const seed = activeQueueTracks[activeQueueTracks.length - 1] || activeTrack;
+    const existingUris = new Set(activeQueueTracks.map((t) => (typeof t === "string" ? t : t.uri)).filter(Boolean));
+    if (activeTrack.uri) existingUris.add(activeTrack.uri);
+
+    const newlyAdded = await fetchCleanContinuationTracks(seed, existingUris, 12);
+    if (newlyAdded.length > 0) {
+      indexTracks(newlyAdded);
+
+      // Anchor activeQueueTracks around the current track if it wasn't present yet
+      if (activeQueueTracks.length === 0) {
+        activeQueueTracks = [activeTrack, ...newlyAdded];
+        activeQueueIndex = 0;
+        spotifyEnqueuedIndex = 1;
+      } else {
+        const appendStart = activeQueueTracks.length;
+        activeQueueTracks.push(...newlyAdded);
+        if (playingQueueSourceType === "station" && curatedStationTracks.length > 0) {
+          curatedStationTracks.push(...newlyAdded);
+          if (document.getElementById("radio-view").style.display !== "none") {
+            renderRadioStationList();
+          }
+        }
+        if (spotifyEnqueuedIndex < appendStart && idx >= 0) {
+          spotifyEnqueuedIndex = Math.max(spotifyEnqueuedIndex, idx + 1);
+        }
+      }
+
+      if (forceEnqueue) {
+        await enqueueUpcomingSpotifyTracks(Math.max(1, (activeQueueIndex >= 0 ? activeQueueIndex : 0) + 1), 6);
+      }
+
+      renderNextThreeSongs(null);
+      if (reason === "search-seed") {
+        setStatus(`Playing "${activeTrack.name}" + ${newlyAdded.length} clean songs queued up next`);
+      } else {
+        setStatus(`Auto-Mix queued ${newlyAdded.length} more clean tracks`);
+      }
+      return newlyAdded;
+    }
+  } catch (err) {
+    // Non-fatal background top-up error; watchdog will retry on track end if needed
+  } finally {
+    isToppingUpQueue = false;
+    renderNextThreeSongs(null);
+  }
+  return [];
 }
 
 function renderNextThreeSongs(state) {
   const listEl = document.getElementById("up-next-list");
+  const labelEl = document.querySelector(".up-next-label");
   const currentTrackObj = (state && state.track_window && state.track_window.current_track) || currentPlayingTrack || null;
-  const currentUri = (currentTrackObj && currentTrackObj.uri) || null;
+  const currentCandidateUris = getCandidateUris(currentTrackObj);
+
+  if (labelEl) {
+    labelEl.textContent = autoExtendEnabled && isMusicTrack(currentTrackObj)
+      ? "Up Next • Auto-Mix"
+      : "Up Next";
+  }
+
+  // Handle Repeat: Song explicitly so Up Next accurately reflects what plays next
+  if (repeatMode === "track" && currentTrackObj && !currentRssEpisodeObj) {
+    const artists = (currentTrackObj.artists || []).map((a) => a.name).join(", ");
+    const line = artists ? `${currentTrackObj.name} — ${artists}` : (currentTrackObj.name || "Current Song");
+    listEl.innerHTML = `<div class="up-next-item" style="cursor:default;">↻ Repeating: ${escapeHtml(line)}</div>`;
+    applyNext3CollapseState();
+    return;
+  }
 
   let upcoming = [];
   let sourceQueue = [];
+  const seenUpcomingUris = new Set(currentCandidateUris);
+
+  const collectFromQueue = (queue, startIdx) => {
+    const items = [];
+    if (!Array.isArray(queue) || queue.length === 0 || startIdx < 0) return items;
+
+    const pushAt = (qIdx) => {
+      const item = queue[qIdx];
+      if (!item) return;
+      const full = typeof item === "string" ? (trackLookupByUri.get(item) || { uri: item }) : item;
+      const uri = full.uri || (typeof item === "string" ? item : "");
+      if (uri && seenUpcomingUris.has(uri)) return;
+      if (uri) seenUpcomingUris.add(uri);
+      items.push({
+        queueIndex: qIdx,
+        uri,
+        name: full.name || uri || "Untitled",
+        artists: (full.artists || []).map((a) => a.name).join(", "),
+      });
+    };
+
+    for (let i = startIdx + 1; i < queue.length && items.length < 3; i++) {
+      pushAt(i);
+    }
+
+    // Wrap around when Repeat: All is active so Up Next still shows 3 upcoming songs
+    if (repeatMode === "context" && items.length < 3 && queue.length > 1) {
+      for (let i = 0; i < startIdx && items.length < 3; i++) {
+        pushAt(i);
+      }
+    }
+    return items;
+  };
 
   if (Array.isArray(activeQueueTracks) && activeQueueTracks.length > 0) {
-    const idx = resolveQueueIndex(activeQueueTracks, currentUri, activeQueueIndex);
+    const idx = resolveQueueIndex(activeQueueTracks, currentTrackObj, activeQueueIndex);
     if (idx >= 0) {
       activeQueueIndex = idx;
       sourceQueue = activeQueueTracks;
-      upcoming = activeQueueTracks.slice(idx + 1, idx + 4).map((item, offset) => {
-        const full = typeof item === "string" ? trackLookupByUri.get(item) : item;
-        return {
-          queueIndex: idx + 1 + offset,
-          uri: full?.uri || (typeof item === "string" ? item : ""),
-          name: full?.name || (typeof item === "string" ? item : "Untitled"),
-          artists: (full?.artists || []).map((a) => a.name).join(", "),
-        };
-      });
+      upcoming = collectFromQueue(activeQueueTracks, idx);
     }
   }
 
@@ -590,36 +884,33 @@ function renderNextThreeSongs(state) {
     const fallbackPools = [curatedStationTracks, currentPlaylistTracks, currentRssEpisodes, currentPodcastEpisodes];
     for (const list of fallbackPools) {
       if (!Array.isArray(list) || list.length === 0) continue;
-      const idx = resolveQueueIndex(list, currentUri, -1);
+      const idx = resolveQueueIndex(list, currentTrackObj, -1);
       if (idx >= 0) {
         activeQueueTracks = list.slice();
         activeQueueIndex = idx;
         sourceQueue = activeQueueTracks;
-        upcoming = activeQueueTracks.slice(idx + 1, idx + 4).map((item, offset) => {
-          const full = typeof item === "string" ? trackLookupByUri.get(item) : item;
-          return {
-            queueIndex: idx + 1 + offset,
-            uri: full?.uri || (typeof item === "string" ? item : ""),
-            name: full?.name || (typeof item === "string" ? item : "Untitled"),
-            artists: (full?.artists || []).map((a) => a.name).join(", "),
-          };
-        });
+        upcoming = collectFromQueue(activeQueueTracks, idx);
         break;
       }
     }
   }
 
-  if (upcoming.length === 0 && state && state.track_window && Array.isArray(state.track_window.next_tracks)) {
+  // Supplement from Spotify SDK's track_window.next_tracks if fewer than 3 tracks resolved locally
+  if (upcoming.length < 3 && state && state.track_window && Array.isArray(state.track_window.next_tracks)) {
     for (const t of state.track_window.next_tracks) {
-      if (!t) continue;
+      if (!t || !t.uri || seenUpcomingUris.has(t.uri)) continue;
+      seenUpcomingUris.add(t.uri);
       const artists = (t.artists || []).map((a) => a.name).join(", ");
-      upcoming.push({ queueIndex: -1, uri: t.uri || "", name: t.name || "Untitled", artists });
+      upcoming.push({ queueIndex: -1, uri: t.uri, name: t.name || "Untitled", artists });
       if (upcoming.length >= 3) break;
     }
   }
 
   if (upcoming.length === 0) {
-    listEl.innerHTML = `<div class="up-next-item" style="cursor:default;">No upcoming items queued yet</div>`;
+    const loadingMsg = isToppingUpQueue
+      ? "Curating next clean songs..."
+      : "No upcoming items queued yet";
+    listEl.innerHTML = `<div class="up-next-item" style="cursor:default;">${loadingMsg}</div>`;
     applyNext3CollapseState();
     return;
   }
@@ -634,11 +925,8 @@ function renderNextThreeSongs(state) {
     rowBtn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const isStationContext = curatedStationTracks.length > 0 &&
-        (sourceQueue === curatedStationTracks || curatedStationTracks.some((t) => t.uri === trk.uri));
-      const baseList = isStationContext
-        ? curatedStationTracks
-        : (sourceQueue.length > 0 ? sourceQueue : activeQueueTracks);
+      userRequestedPause = false;
+      const baseList = sourceQueue.length > 0 ? sourceQueue : activeQueueTracks;
       if (baseList.length > 0) {
         const targetIdx = trk.queueIndex >= 0 && trk.queueIndex < baseList.length
           ? trk.queueIndex
@@ -647,74 +935,153 @@ function renderNextThreeSongs(state) {
           if (isRssEpisodeUri(trk.uri)) {
             playRssEpisode(baseList[targetIdx], targetIdx);
           } else {
-            playTrackList(baseList, targetIdx, { preserveStation: isStationContext });
+            playTrackList(baseList, targetIdx, {
+              preserveStation: playingQueueSourceType === "station",
+              sourceType: playingQueueSourceType,
+            });
           }
           return;
         }
       }
-      if (player) {
-        player.nextTrack();
-      }
+      playNextTrackSmart();
     };
     listEl.appendChild(rowBtn);
   });
+
+  if (isToppingUpQueue && upcoming.length < 3) {
+    const pendingRow = document.createElement("div");
+    pendingRow.className = "up-next-item";
+    pendingRow.style.cursor = "default";
+    pendingRow.style.opacity = "0.7";
+    pendingRow.textContent = "Curating more clean songs...";
+    listEl.appendChild(pendingRow);
+  }
+
   applyNext3CollapseState();
 }
 
-async function autoCurateFromLastPlaylistSong() {
-  if (isAutoCuratingFromPlaylistEnd || hasTriggeredEndOfPlaylistRadio) return;
-  if (!playingFromPlaylistContext || currentPlaylistTracks.length === 0) return;
-  if (repeatMode !== "off" || !autoExtendEnabled) return;
+// Never-stop safety net: if music finishes and Spotify pauses while the user never pressed Pause, keep music playing
+async function checkContinuousPlaybackWatchdog(state) {
+  if (userRequestedPause || !autoExtendEnabled || !hasStartedMusicPlayback) return;
+  if (currentRssEpisodeObj || repeatMode !== "off") return;
+  if (isAutoCuratingFromPlaylistEnd || isToppingUpQueue) return;
 
-  const lastTrack = currentPlaylistTracks[currentPlaylistTracks.length - 1];
-  if (!lastTrack) return;
+  const now = Date.now();
+  if (now - lastContinuationRecoveryMs < 3500) return;
 
+  const currentTrackObj = state?.track_window?.current_track || currentPlayingTrack;
+  if (!currentTrackObj || !isMusicTrack(currentTrackObj)) return;
+
+  const nextTracks = state?.track_window?.next_tracks || [];
+  const dur = state?.duration || currentDurationMs || 0;
+  const pos = typeof state?.position === "number" ? state.position : currentPositionMs;
+
+  const reachedNaturalEnd = Boolean(state && state.paused) &&
+    nextTracks.length === 0 &&
+    (dur === 0 || pos === 0 || pos >= Math.max(0, dur - 2200));
+
+  if (!reachedNaturalEnd) return;
+
+  lastContinuationRecoveryMs = now;
   isAutoCuratingFromPlaylistEnd = true;
-  hasTriggeredEndOfPlaylistRadio = true;
-  playingFromPlaylistContext = false;
-
-  const fullLast = trackLookupByUri.get(lastTrack.uri) || lastTrack;
-  const primaryArtist = (fullLast.artists && fullLast.artists[0] && fullLast.artists[0].name) || "";
-  const query = primaryArtist ? `${fullLast.name} ${primaryArtist}` : (fullLast.name || "");
-  const safeSeed = isCleanTrack(fullLast) ? fullLast : null;
-
-  setActiveTab("radio");
-  document.getElementById("radio-input").value = query;
-  setStatus(`Playlist ended — curating clean station from "${fullLast.name || "last song"}"...`);
 
   try {
-    await curateRadioStation(query, `${fullLast.name || "Last Song"} Radio`, safeSeed);
-    if (curatedStationTracks.length > 0 && getActiveTargetDeviceId()) {
-      await playTrackList(curatedStationTracks, 0, { preserveStation: true });
+    const idx = resolveQueueIndex(activeQueueTracks, currentTrackObj, activeQueueIndex);
+    if (idx >= 0 && idx + 1 < activeQueueTracks.length) {
+      setStatus("Continuing seamlessly to next clean song...");
+      await playTrackList(activeQueueTracks, idx + 1, {
+        preserveStation: playingQueueSourceType === "station",
+        sourceType: playingQueueSourceType,
+      });
+      return;
+    }
+
+    // Queue exhausted — curate fresh clean tracks immediately and start playing without interrupting the user's tab
+    setStatus("Auto-Mix: finding next clean songs...");
+    const existingUris = new Set(activeQueueTracks.map((t) => (typeof t === "string" ? t : t.uri)).filter(Boolean));
+    const freshTracks = await fetchCleanContinuationTracks(currentTrackObj, existingUris, 15);
+    if (freshTracks.length > 0 && getActiveTargetDeviceId()) {
+      indexTracks(freshTracks);
+      playingQueueSourceType = "station";
+      curatedStationTitle = `${currentTrackObj.name || "Auto-Mix"} Radio`;
+      curatedStationTracks = freshTracks.slice();
+      await playTrackList(freshTracks, 0, { preserveStation: true, sourceType: "station" });
     }
   } finally {
     isAutoCuratingFromPlaylistEnd = false;
   }
 }
 
-function checkPlaylistEndAutoRadio(state) {
-  if (!playingFromPlaylistContext || currentPlaylistTracks.length === 0) return;
-  if (repeatMode !== "off" || !autoExtendEnabled) return;
+async function playNextTrackSmart() {
+  if (currentRssEpisodeObj) {
+    playNextRssEpisode();
+    return;
+  }
+  userRequestedPause = false;
+  hasStartedMusicPlayback = true;
 
-  const lastTrack = currentPlaylistTracks[currentPlaylistTracks.length - 1];
-  if (!lastTrack || !lastTrack.uri) return;
+  const currentTrackObj = currentPlayingTrack;
+  const idx = resolveQueueIndex(activeQueueTracks, currentTrackObj, activeQueueIndex);
 
-  const currentUri = state?.track_window?.current_track?.uri || currentPlayingTrack?.uri;
-  const nextTracks = state?.track_window?.next_tracks || [];
-  const prevTracks = state?.track_window?.previous_tracks || [];
-  const dur = state?.duration || currentDurationMs || 0;
-  const pos = typeof state?.position === "number" ? state.position : currentPositionMs;
+  // If we have a managed queue with a clear next track, play it directly so Next never stalls at queue boundaries
+  if (idx >= 0 && idx + 1 < activeQueueTracks.length) {
+    const nextItem = activeQueueTracks[idx + 1];
+    if (isRssEpisodeUri(nextItem?.uri)) {
+      playRssEpisode(nextItem, idx + 1);
+      return;
+    }
+    await playTrackList(activeQueueTracks, idx + 1, {
+      preserveStation: playingQueueSourceType === "station",
+      sourceType: playingQueueSourceType,
+    });
+    return;
+  }
 
-  const isOnLastTrack = currentUri === lastTrack.uri;
-  const reachedEndOfLastTrack = isOnLastTrack && state && state.paused && nextTracks.length === 0 &&
-    (dur === 0 || pos === 0 || pos >= Math.max(0, dur - 1500));
+  // If at the very end of the queue and Auto-Mix is on, curate and play immediately
+  if (autoExtendEnabled && isMusicTrack(currentTrackObj)) {
+    const existingUris = new Set(activeQueueTracks.map((t) => (typeof t === "string" ? t : t.uri)).filter(Boolean));
+    const freshTracks = await fetchCleanContinuationTracks(currentTrackObj, existingUris, 12);
+    if (freshTracks.length > 0) {
+      const startAt = activeQueueTracks.length;
+      activeQueueTracks.push(...freshTracks);
+      indexTracks(freshTracks);
+      await playTrackList(activeQueueTracks, startAt, {
+        preserveStation: playingQueueSourceType === "station",
+        sourceType: playingQueueSourceType === "station" ? "station" : "search",
+      });
+      return;
+    }
+  }
 
-  const movedPastLastTrack = !isOnLastTrack &&
-    prevTracks.some((t) => t && t.uri === lastTrack.uri) &&
-    !currentPlaylistTracks.some((t) => t.uri === currentUri);
+  if (player) {
+    player.nextTrack();
+  }
+}
 
-  if (reachedEndOfLastTrack || movedPastLastTrack) {
-    autoCurateFromLastPlaylistSong();
+async function playPrevTrackSmart() {
+  if (currentRssEpisodeObj) {
+    playPrevRssEpisode();
+    return;
+  }
+  userRequestedPause = false;
+
+  // If more than 3 seconds into the song, restart the current song (standard player behavior)
+  if (currentPositionMs > 3000) {
+    await commitSeekPosition(0);
+    return;
+  }
+
+  const idx = resolveQueueIndex(activeQueueTracks, currentPlayingTrack, activeQueueIndex);
+  if (idx > 0) {
+    await playTrackList(activeQueueTracks, idx - 1, {
+      preserveStation: playingQueueSourceType === "station",
+      sourceType: playingQueueSourceType,
+    });
+    return;
+  }
+
+  if (player) {
+    player.previousTrack();
   }
 }
 
@@ -1002,14 +1369,21 @@ async function toggleMute() {
 async function togglePlayPause() {
   if (currentRssEpisodeObj && rssAudio) {
     if (rssAudio.paused) {
+      userRequestedPause = false;
       applyRssAudioSpeed();
       await rssAudio.play();
     } else {
+      userRequestedPause = true;
       rssAudio.pause();
     }
     return;
   }
   if (player) {
+    // Track whether the user intentionally paused so the Auto-Mix watchdog never overrides a manual pause
+    userRequestedPause = !isPaused;
+    if (!userRequestedPause) {
+      hasStartedMusicPlayback = true;
+    }
     player.togglePlay();
   }
 }
@@ -1020,18 +1394,32 @@ async function syncShuffleState(state) {
   await spotifyFetch(`/me/player/shuffle${query}`, {
     method: "PUT",
   });
-  shuffleEnabled = state;
-  updateShuffleButton();
 }
 
 async function toggleShuffle() {
   clearError();
   const nextState = !shuffleEnabled;
-  if (!getActiveTargetDeviceId()) {
-    shuffleEnabled = nextState;
-    updateShuffleButton();
+  shuffleEnabled = nextState;
+  updateShuffleButton();
+
+  // When Clean Play manages the URI queue, shuffle remaining upcoming tracks locally so Up Next stays 100% accurate
+  if (managedUriPlayback && activeQueueTracks.length > 2) {
+    const idx = resolveQueueIndex(activeQueueTracks, currentPlayingTrack, activeQueueIndex);
+    if (nextState && idx >= 0 && idx + 2 < activeQueueTracks.length) {
+      const before = activeQueueTracks.slice(0, idx + 1);
+      const rest = activeQueueTracks.slice(idx + 1);
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      activeQueueTracks = [...before, ...rest];
+      renderNextThreeSongs(null);
+      setStatus("Shuffled upcoming queue");
+    }
     return;
   }
+
+  if (!getActiveTargetDeviceId()) return;
   try {
     await syncShuffleState(nextState);
   } catch (err) {
@@ -1045,6 +1433,7 @@ async function toggleRepeatMode() {
   const nextMode = order[(order.indexOf(repeatMode) + 1) % order.length];
   repeatMode = nextMode;
   updateRepeatButton();
+  renderNextThreeSongs(null);
 
   const activeDev = getActiveTargetDeviceId();
   if (!activeDev) return;
@@ -1060,7 +1449,13 @@ async function toggleRepeatMode() {
 function toggleAutoExtend() {
   autoExtendEnabled = !autoExtendEnabled;
   updateAutoExtendButton();
-  setStatus(autoExtendEnabled ? "Auto-Mix enabled: stations will keep curating ahead" : "Auto-Mix paused");
+  renderNextThreeSongs(null);
+  if (autoExtendEnabled) {
+    setStatus("Auto-Mix enabled: continuous clean playback active");
+    ensureUpcomingQueueStocked("toggle-on", true);
+  } else {
+    setStatus("Auto-Mix paused");
+  }
 }
 
 // --- Paginated Playlists & Explicit-Filtered Track Loading ---
@@ -1400,82 +1795,83 @@ async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffl
   }
 
   try {
+    userRequestedPause = false;
+    hasStartedMusicPlayback = true;
+    managedUriPlayback = true;
+    playingQueueSourceType = "playlist";
     playingFromPlaylistContext = true;
     hasTriggeredEndOfPlaylistRadio = false;
     shuffleEnabled = Boolean(useShuffle);
     updateShuffleButton();
 
+    // Keep Spotify's native shuffle OFF when Clean Play supplies the ordered/shuffled URI list so Up Next stays 100% synced
     try {
-      await syncShuffleState(Boolean(useShuffle));
+      await syncShuffleState(false);
     } catch (shuffleErr) {}
 
-    const endpoint = `/me/player/play?device_id=${encodeURIComponent(activeDev)}`;
+    let orderedTracks;
+    let startIdx = 0;
+
     if (useShuffle && safeList.length > 1) {
-      const orderedTracks = safeList.slice();
+      orderedTracks = safeList.slice();
       for (let i = orderedTracks.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [orderedTracks[i], orderedTracks[j]] = [orderedTracks[j], orderedTracks[i]];
       }
-      activeQueueTracks = orderedTracks;
-      activeQueueIndex = 0;
-      indexTracks(orderedTracks);
-      if (orderedTracks[0]) {
-        currentPlayingTrack = orderedTracks[0];
-        recordRecentlyPlayed(orderedTracks[0]);
-      }
-      renderNextThreeSongs(null);
-      await spotifyFetch(endpoint, {
-        method: "PUT",
-        body: JSON.stringify({ uris: orderedTracks.map((t) => t.uri).slice(0, 100) }),
-      });
+      startIdx = 0;
     } else {
-      const idx = Math.min(Math.max(0, startIndex || 0), safeList.length - 1);
-      activeQueueTracks = safeList.slice();
-      activeQueueIndex = idx;
-      indexTracks(safeList);
-      if (safeList[idx]) {
-        currentPlayingTrack = safeList[idx];
-        recordRecentlyPlayed(safeList[idx]);
-      }
-      renderNextThreeSongs({ track_window: { current_track: safeList[idx] } });
-
-      // Always send filtered clean URIs whenever explicit tracks were stripped so Spotify cannot play hidden explicit tracks
-      if (currentPlaylistFilteredCount > 0 || !playlistUri) {
-        const windowStart = Math.max(0, idx);
-        const uriSlice = safeList.slice(windowStart, windowStart + 100).map((t) => t.uri);
-        await spotifyFetch(endpoint, {
-          method: "PUT",
-          body: JSON.stringify({ uris: uriSlice, offset: { position: 0 } }),
-        });
-      } else {
-        await spotifyFetch(endpoint, {
-          method: "PUT",
-          body: JSON.stringify({
-            context_uri: playlistUri,
-            offset: { position: idx },
-          }),
-        });
-      }
+      orderedTracks = safeList.slice();
+      startIdx = Math.min(Math.max(0, startIndex || 0), orderedTracks.length - 1);
     }
+
+    activeQueueTracks = orderedTracks;
+    activeQueueIndex = startIdx;
+    indexTracks(orderedTracks);
+
+    const windowSlice = orderedTracks.slice(startIdx, startIdx + 100);
+    spotifyEnqueuedIndex = startIdx + windowSlice.length;
+
+    if (orderedTracks[startIdx]) {
+      currentPlayingTrack = orderedTracks[startIdx];
+      if (orderedTracks[startIdx].uri) sessionPlayedUris.add(orderedTracks[startIdx].uri);
+      recordRecentlyPlayed(orderedTracks[startIdx]);
+    }
+
+    renderNextThreeSongs({ track_window: { current_track: orderedTracks[startIdx] } });
+
+    await spotifyFetch(`/me/player/play?device_id=${encodeURIComponent(activeDev)}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        uris: windowSlice.map((t) => t.uri),
+        offset: { position: 0 },
+      }),
+    });
+
+    // Proactively top up upcoming clean songs if the playlist is short or started near its end
+    ensureUpcomingQueueStocked("playlist-start", true);
   } catch (err) {
     showError("Playback failed: " + err.message);
   }
 }
 
 // --- Search & Curated Clean Radio ---
+// Start playing the tapped search song immediately, then seamlessly queue clean continuation tracks in the background
 async function playSearchedSongAsStation(track) {
   clearError();
   if (!track || !track.uri) return;
   indexTracks([track]);
+
   const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
   const query = primaryArtist ? `${track.name} ${primaryArtist}` : (track.name || "");
-  const safeSeed = isCleanTrack(track) ? track : null;
+  curatedStationQuery = primaryArtist || query;
+  curatedStationTitle = `${track.name || "Selected Song"} Radio`;
   document.getElementById("radio-input").value = query;
-  setStatus(`Auto-creating station from "${track.name || "selected song"}"...`);
-  await curateRadioStation(query, `${track.name || "Selected Song"} Radio`, safeSeed);
-  if (curatedStationTracks.length > 0 && getActiveTargetDeviceId()) {
-    await playTrackList(curatedStationTracks, 0, { preserveStation: true });
-  }
+
+  // Start the clicked song right away (zero wait!) and let Auto-Mix seamlessly populate Up Next & Spotify's queue
+  await playTrackList([track], 0, { sourceType: "search", skipAutoStock: true });
+  curatedStationTracks = [track];
+  setStatus(`Playing "${track.name || "song"}" — curating Up Next...`);
+  await ensureUpcomingQueueStocked("search-seed", true);
 }
 
 async function searchSongs(query) {
@@ -1669,80 +2065,33 @@ async function curateRadioStation(queryText, customTitle = "", seedTrack = null)
 
 async function extendCuratedStation(appendAndPlayRemaining = false) {
   if (isExtendingStation) return;
-  const activeTrackArtist = currentPlayingTrack?.artists?.[0]?.name || "";
-  const activeTrackTitle = currentPlayingTrack?.name || "";
-  const baseQuery =
-    curatedStationQuery ||
-    activeTrackArtist ||
-    activeTrackTitle ||
-    document.getElementById("radio-input").value.trim();
-  if (!baseQuery) return;
-
   isExtendingStation = true;
-  extendWave += 1;
   setStatus("Searching for more clean songs...");
 
-  const waveTerms = [
-    "acoustic",
-    "alternative",
-    "rock",
-    "indie",
-    "pop",
-    "chill",
-    "throwback",
-    "sessions",
-    "unplugged",
-    "favorites"
-  ];
-  const term = waveTerms[(extendWave - 1) % waveTerms.length];
-  const candidateQueries = [
-    `${baseQuery} ${term}`,
-    `${term} ${baseQuery}`,
-    baseQuery
-  ];
-
   try {
-    const results = await Promise.all(
-      candidateQueries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
-    );
+    const seed = curatedStationTracks[curatedStationTracks.length - 1] || currentPlayingTrack;
+    const existingUris = new Set([
+      ...curatedStationTracks.map((t) => t.uri),
+      ...activeQueueTracks.map((t) => (typeof t === "string" ? t : t.uri)),
+    ].filter(Boolean));
 
-    const existingUris = new Set(curatedStationTracks.map((t) => t.uri));
-    const newlyAdded = [];
-
-    results.forEach((res) => {
-      res.clean.forEach((tr) => {
-        if (isCleanTrack(tr) && !existingUris.has(tr.uri)) {
-          existingUris.add(tr.uri);
-          curatedStationTracks.push(tr);
-          newlyAdded.push(tr);
-        }
-      });
-    });
-
-    const activeDev = getActiveTargetDeviceId();
+    const newlyAdded = await fetchCleanContinuationTracks(seed, existingUris, 12);
     if (newlyAdded.length > 0) {
       indexTracks(newlyAdded);
+      curatedStationTracks.push(...newlyAdded);
+
+      if (appendAndPlayRemaining) {
+        const appendStart = activeQueueTracks.length;
+        activeQueueTracks.push(...newlyAdded);
+        spotifyEnqueuedIndex = Math.max(spotifyEnqueuedIndex, appendStart);
+        await enqueueUpcomingSpotifyTracks(appendStart, 6);
+        renderNextThreeSongs(null);
+      }
+
       if (document.getElementById("radio-view").style.display !== "none") {
         renderRadioStationList();
       }
       setStatus(`Added ${newlyAdded.length} clean songs (${curatedStationTracks.length} total in station)`);
-
-      if (appendAndPlayRemaining && activeDev) {
-        const currentUri = player ? (await player.getCurrentState())?.track_window?.current_track?.uri : (currentPlayingTrack && currentPlayingTrack.uri);
-        const currentIdx = resolveQueueIndex(curatedStationTracks, currentUri, activeQueueIndex);
-        const startPos = Math.max(0, currentIdx);
-        const updatedTracks = curatedStationTracks.slice();
-        activeQueueTracks = updatedTracks;
-        activeQueueIndex = startPos;
-        renderNextThreeSongs(player ? await player.getCurrentState() : null);
-        await spotifyFetch(`/me/player/play?device_id=${encodeURIComponent(activeDev)}`, {
-          method: "PUT",
-          body: JSON.stringify({
-            uris: updatedTracks.slice(startPos, startPos + 100).map((t) => t.uri),
-            offset: { position: 0 },
-          }),
-        });
-      }
     } else {
       setStatus("No additional clean tracks found for this station query");
     }
@@ -1810,6 +2159,8 @@ async function playTrackList(tracksOrUris, offsetIndex, opts = {}) {
     return;
   }
   try {
+    userRequestedPause = false;
+    managedUriPlayback = true;
     if (!opts.preserveStation) {
       playingFromPlaylistContext = false;
     }
@@ -1821,17 +2172,33 @@ async function playTrackList(tracksOrUris, offsetIndex, opts = {}) {
     if (opts.preserveStation && curatedStationTracks.length > 0) {
       curatedStationTracks = normalized.slice();
     }
-    const startIdx = offsetIndex || 0;
+    const startIdx = Math.min(Math.max(0, offsetIndex || 0), Math.max(0, normalized.length - 1));
     activeQueueTracks = normalized.slice();
     activeQueueIndex = startIdx;
-    const uris = normalized.slice(startIdx, startIdx + 100).map((t) => t.uri).filter(Boolean);
 
-    if (normalized[startIdx]) {
-      currentPlayingTrack = normalized[startIdx];
-      recordRecentlyPlayed(normalized[startIdx]);
+    const currentItem = normalized[startIdx];
+    const isMusic = isMusicTrack(currentItem);
+    if (isMusic) {
+      hasStartedMusicPlayback = true;
+      playingQueueSourceType = opts.sourceType || (opts.preserveStation ? "station" : "recent");
+      try {
+        await syncShuffleState(false);
+      } catch (e) {}
+    } else {
+      playingQueueSourceType = "podcast";
     }
 
-    renderNextThreeSongs({ track_window: { current_track: normalized[startIdx] } });
+    const windowSlice = normalized.slice(startIdx, startIdx + 100);
+    const uris = windowSlice.map((t) => t.uri).filter(Boolean);
+    spotifyEnqueuedIndex = startIdx + windowSlice.length;
+
+    if (currentItem) {
+      currentPlayingTrack = currentItem;
+      if (currentItem.uri) sessionPlayedUris.add(currentItem.uri);
+      recordRecentlyPlayed(currentItem);
+    }
+
+    renderNextThreeSongs({ track_window: { current_track: currentItem } });
 
     await spotifyFetch(`/me/player/play?device_id=${encodeURIComponent(activeDev)}`, {
       method: "PUT",
@@ -1840,6 +2207,10 @@ async function playTrackList(tracksOrUris, offsetIndex, opts = {}) {
         offset: { position: 0 },
       }),
     });
+
+    if (isMusic && !opts.skipAutoStock) {
+      ensureUpcomingQueueStocked("play-track-list", true);
+    }
   } catch (err) {
     showError("Playback failed: " + err.message);
   }
@@ -1899,7 +2270,12 @@ async function initSpotifyPlayer() {
     player.addListener("player_state_changed", (state) => {
       if (!state || currentRssEpisodeObj) return;
       isPaused = state.paused;
-      shuffleEnabled = Boolean(state.shuffle);
+      if (!state.paused) {
+        userRequestedPause = false;
+      }
+      if (!managedUriPlayback) {
+        shuffleEnabled = Boolean(state.shuffle);
+      }
       if (state.repeat_mode === 0) repeatMode = "off";
       else if (state.repeat_mode === 1) repeatMode = "context";
       else if (state.repeat_mode === 2) repeatMode = "track";
@@ -1909,7 +2285,16 @@ async function initSpotifyPlayer() {
       setPlayPauseButtonState(isPaused);
       const current = state.track_window.current_track;
       if (current) {
+        const previousUri = currentPlayingTrack && currentPlayingTrack.uri;
+        const trackChanged = Boolean(current.uri && current.uri !== previousUri);
         currentPlayingTrack = current;
+        if (current.uri) {
+          sessionPlayedUris.add(current.uri);
+          if (isMusicTrack(current) && !state.paused) {
+            hasStartedMusicPlayback = true;
+          }
+        }
+
         indexTracks([current, ...(state.track_window.next_tracks || [])]);
         recordRecentlyPlayed(current);
         loadSyncedLyricsForTrack(current);
@@ -1927,14 +2312,14 @@ async function initSpotifyPlayer() {
         evaluateSyncedLyricAutoMute(currentPositionMs);
 
         renderNextThreeSongs(state);
-        checkPlaylistEndAutoRadio(state);
 
-        if (autoExtendEnabled && curatedStationTracks.length > 0 && current.uri && !isEpisodeUri(current.uri)) {
-          const idx = resolveQueueIndex(curatedStationTracks, current.uri, activeQueueIndex);
-          if (idx !== -1 && idx >= curatedStationTracks.length - 3) {
-            extendCuratedStation(true);
-          }
+        // Proactively keep upcoming clean tracks stocked whenever a new music track starts
+        if (trackChanged && autoExtendEnabled && isMusicTrack(current)) {
+          ensureUpcomingQueueStocked("track-change", true);
         }
+
+        // Safety net: keep music playing if Spotify ever hits the end of its queue unexpectedly
+        checkContinuousPlaybackWatchdog(state);
       }
     });
 

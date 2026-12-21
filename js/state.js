@@ -82,6 +82,14 @@ let hasTriggeredEndOfPlaylistRadio = false;
 let playingFromPlaylistContext = false;
 let extendWave = 0;
 let isConnectingPlayer = false;
+let userRequestedPause = false;
+let hasStartedMusicPlayback = false;
+let managedUriPlayback = false;
+let isToppingUpQueue = false;
+let lastContinuationRecoveryMs = 0;
+let sessionPlayedUris = new Set();
+let spotifyEnqueuedIndex = 0; // Exclusive index in activeQueueTracks already sent to Spotify's live queue
+let playingQueueSourceType = "none"; // "playlist" | "station" | "search" | "recent" | "podcast" | "rss" | "none"
 let currentPlaylistId = null;
 let currentPlaylistName = "";
 let currentPlaylistUri = null;
@@ -390,17 +398,21 @@ function initMediaSessionHandlers() {
     } catch (e) {}
   };
   safeSet("play", () => {
+    userRequestedPause = false;
     if (isPaused) togglePlayPause();
   });
   safeSet("pause", () => {
+    userRequestedPause = true;
     if (!isPaused) togglePlayPause();
   });
   safeSet("previoustrack", () => {
     if (currentRssEpisodeObj) playPrevRssEpisode();
+    else if (typeof playPrevTrackSmart === "function") playPrevTrackSmart();
     else if (player) player.previousTrack();
   });
   safeSet("nexttrack", () => {
     if (currentRssEpisodeObj) playNextRssEpisode();
+    else if (typeof playNextTrackSmart === "function") playNextTrackSmart();
     else if (player) player.nextTrack();
   });
   safeSet("seekbackward", (details) => {

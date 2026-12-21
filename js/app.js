@@ -264,14 +264,8 @@ document.getElementById("logout-btn").onclick = () => {
 };
 
 document.getElementById("play-pause-btn").onclick = togglePlayPause;
-document.getElementById("prev-btn").onclick = () => {
-  if (currentRssEpisodeObj) playPrevRssEpisode();
-  else if (player) player.previousTrack();
-};
-document.getElementById("next-btn").onclick = () => {
-  if (currentRssEpisodeObj) playNextRssEpisode();
-  else if (player) player.nextTrack();
-};
+document.getElementById("prev-btn").onclick = playPrevTrackSmart;
+document.getElementById("next-btn").onclick = playNextTrackSmart;
 
 // Keyboard accessibility: Escape closes any open modal, Space toggles playback when not typing
 document.addEventListener("keydown", (e) => {

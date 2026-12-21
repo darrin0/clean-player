@@ -118,6 +118,9 @@ function playItemFromList(list, index) {
   if (!target) return;
   if (isRssEpisodeUri(target.uri)) {
     playRssEpisode(target, index);
+  } else if (isMusicTrack(target)) {
+    // Play the chosen recent song immediately and build a fresh same-genre Up Next queue around it
+    playSearchedSongAsStation(target);
   } else {
     playTrackList(list, index);
   }
@@ -654,95 +657,137 @@ async function enqueueUpcomingSpotifyTracks(fromIndex, maxToSend = 6) {
   return sent;
 }
 
-// Multi-tier clean track finder so Auto-Mix ALWAYS finds fresh songs and never runs dry
+// Genre-locked clean track discovery: uses Spotify Recommendations if available, otherwise
+// Spotify's native genre:"..." + year:... + same-genre peer artists so Up Next never drifts genres
 async function fetchCleanContinuationTracks(seedTrack, existingUrisSet, countTarget = 12) {
   const seedFull = (seedTrack && seedTrack.uri && trackLookupByUri.get(seedTrack.uri)) || seedTrack || currentPlayingTrack;
-  const primaryArtist = (seedFull?.artists && seedFull.artists[0] && seedFull.artists[0].name) || "";
+
+  if (seedFull && (!sessionTasteProfile.primaryGenre && sessionTasteProfile.genres.length === 0)) {
+    await syncSessionTasteFromTrack(seedFull);
+  }
+
+  const profile = sessionTasteProfile;
+  const primaryGenre = profile.primaryGenre || "";
+  const specificGenre = profile.genres[0] || primaryGenre;
+  const secondaryGenre = profile.genres[1] || "";
+  const primaryArtist = (seedFull?.artists && seedFull.artists[0] && seedFull.artists[0].name) || profile.artists[0] || "";
   const trackTitle = seedFull?.name || "";
 
   extendWave += 1;
-  const waveTerms = [
-    "acoustic", "indie", "alternative", "hits", "essentials",
-    "chill", "unplugged", "rock", "pop", "favorites", "throwback", "sessions"
-  ];
-  const termA = waveTerms[(extendWave - 1) % waveTerms.length];
-  const termB = waveTerms[(extendWave + 3) % waveTerms.length];
-
-  const tier1Queries = [];
-  if (primaryArtist) {
-    tier1Queries.push(primaryArtist, `${primaryArtist} ${termA}`, `${primaryArtist} ${termB}`);
-  } else if (curatedStationQuery) {
-    tier1Queries.push(`${curatedStationQuery} ${termA}`, `${curatedStationQuery} ${termB}`, curatedStationQuery);
-  } else if (trackTitle) {
-    tier1Queries.push(trackTitle, `${trackTitle} ${termA}`);
-  }
-
-  // Gather secondary artists from current queue or recent history for richer variety
-  const recentArtists = [];
-  const pool = [...activeQueueTracks.slice(-10), ...recentlyPlayedTracks.slice(0, 10)];
-  for (const item of pool) {
-    const a = item?.artists?.[0]?.name;
-    if (a && a !== primaryArtist && !recentArtists.includes(a)) {
-      recentArtists.push(a);
-    }
-    if (recentArtists.length >= 2) break;
-  }
-
-  const tier2Queries = recentArtists.map((a) => `${a} ${termA}`);
-  const evergreenPools = [
-    "acoustic favorites",
-    "feel good hits",
-    "indie chill",
-    "classic rock essentials",
-    "upbeat pop hits",
-    "chill instrumental",
-    "90s alternative hits",
-    "singer songwriter essentials"
-  ];
-  const evergreenQuery = evergreenPools[(extendWave - 1) % evergreenPools.length];
 
   const collected = [];
   const seenLocal = new Set(existingUrisSet || []);
+  const artistBatchCount = new Map();
 
-  const absorb = (responses, allowSessionRepeats = false) => {
-    responses.forEach((res) => {
-      (res.clean || []).forEach((tr) => {
-        if (!isCleanTrack(tr)) return;
-        if (seenLocal.has(tr.uri)) return;
-        if (!allowSessionRepeats && sessionPlayedUris.has(tr.uri)) return;
-        seenLocal.add(tr.uri);
-        collected.push(tr);
-      });
+  const absorbTracks = (trackList, { allowSessionRepeats = false, maxPerArtist = 2 } = {}) => {
+    (trackList || []).forEach((tr) => {
+      if (!isCleanTrack(tr)) return;
+      if (seenLocal.has(tr.uri)) return;
+      if (!allowSessionRepeats && sessionPlayedUris.has(tr.uri)) return;
+      const aKey = (tr.artists?.[0]?.name || "").toLowerCase();
+      if (aKey && (artistBatchCount.get(aKey) || 0) >= maxPerArtist) return;
+      seenLocal.add(tr.uri);
+      if (aKey) artistBatchCount.set(aKey, (artistBatchCount.get(aKey) || 0) + 1);
+      collected.push(tr);
     });
   };
 
-  // Tier 1: Direct artist / station continuation
-  if (tier1Queries.length > 0) {
+  // Tier 0: Leverage Spotify's native Recommendations radio endpoint if the developer app has access
+  const nativeRecs = await trySpotifyRecommendationsApi(profile, 20);
+  if (nativeRecs.length > 0) {
+    absorbTracks(nativeRecs, { allowSessionRepeats: false, maxPerArtist: 2 });
+  }
+
+  // Tier 1: Genre-locked Spotify search (genre:"..." + era window + same-genre peer artists + session artists)
+  if (collected.length < countTarget && (specificGenre || primaryGenre)) {
+    const genreToQuery = extendWave % 2 === 1 ? (specificGenre || primaryGenre) : (secondaryGenre || primaryGenre || specificGenre);
+    const tier1Queries = [];
+
+    if (profile.decade && !["classical", "kids"].includes(primaryGenre)) {
+      const minY = Math.max(1950, profile.decade - 4);
+      const maxY = Math.min(2026, profile.decade + 12);
+      tier1Queries.push(`genre:"${genreToQuery}" year:${minY}-${maxY}`);
+    }
+    tier1Queries.push(`genre:"${genreToQuery}"`);
+
+    // Add 1-2 session artists (keeps session continuity strong without flooding one artist)
+    const sessionArtists = (profile.artists || []).slice(0, 2);
+    sessionArtists.forEach((a) => {
+      tier1Queries.push(`artist:"${a}"`);
+    });
+
+    // Discover peer artists in the exact same Spotify genre for genuine radio variety
+    const excludePeers = new Set(sessionArtists.map((a) => a.toLowerCase()));
+    const peerArtists = await fetchSameGenrePeerArtists(genreToQuery, excludePeers, 12);
+    if (peerArtists.length > 0) {
+      // Rotate through discovered peer artists across waves
+      const offset = ((extendWave - 1) * 3) % peerArtists.length;
+      const chosenPeers = [];
+      for (let i = 0; i < Math.min(3, peerArtists.length); i++) {
+        chosenPeers.push(peerArtists[(offset + i) % peerArtists.length]);
+      }
+      chosenPeers.forEach((peer) => {
+        tier1Queries.push(`artist:"${peer.name}"`);
+      });
+    }
+
     const r1 = await Promise.all(
       tier1Queries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
     );
-    absorb(r1, false);
+    r1.forEach((res) => absorbTracks(res.clean, { allowSessionRepeats: false, maxPerArtist: 2 }));
   }
 
-  // Tier 2: Secondary queue/recent artists + evergreen clean hits if Tier 1 returned too few tracks
-  if (collected.length < countTarget) {
-    const t2List = [...tier2Queries, evergreenQuery, evergreenPools[(extendWave + 2) % evergreenPools.length]];
+  // Tier 2: Same-genre broadening (stays strictly inside primaryGenre — never drifts to unrelated genres)
+  if (collected.length < countTarget && primaryGenre) {
+    const broadTerms = ["hits", "classics", "essentials", "favorites", "top"];
+    const tA = broadTerms[(extendWave - 1) % broadTerms.length];
+    const tB = broadTerms[(extendWave + 1) % broadTerms.length];
+    const tier2Queries = [
+      `genre:"${primaryGenre}"`,
+      `${primaryGenre} ${tA}`,
+      `${primaryGenre} ${tB}`
+    ];
     const r2 = await Promise.all(
-      t2List.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
+      tier2Queries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
     );
-    absorb(r2, false);
+    r2.forEach((res) => absorbTracks(res.clean, { allowSessionRepeats: false, maxPerArtist: 2 }));
     if (collected.length < 4) {
-      absorb(r2, true);
+      r2.forEach((res) => absorbTracks(res.clean, { allowSessionRepeats: true, maxPerArtist: 3 }));
     }
   }
 
-  // Shuffle the new batch slightly so continuation feels organic
+  // Tier 3: Artist-only fallback when a track has no genre tags in Spotify or iTunes
+  if (collected.length < countTarget && !primaryGenre) {
+    const fallbackQueries = [];
+    if (primaryArtist) fallbackQueries.push(`artist:"${primaryArtist}"`, primaryArtist);
+    if (curatedStationQuery && curatedStationQuery !== primaryArtist) fallbackQueries.push(curatedStationQuery);
+    if (trackTitle) fallbackQueries.push(trackTitle);
+    const r3 = await Promise.all(
+      fallbackQueries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
+    );
+    r3.forEach((res) => absorbTracks(res.clean, { allowSessionRepeats: false, maxPerArtist: 3 }));
+    if (collected.length < 4) {
+      r3.forEach((res) => absorbTracks(res.clean, { allowSessionRepeats: true, maxPerArtist: 4 }));
+    }
+  }
+
+  // Interleave artists cleanly so the same artist never plays twice back-to-back in Up Next
   for (let i = collected.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [collected[i], collected[j]] = [collected[j], collected[i]];
   }
+  const ordered = [];
+  const remaining = collected.slice();
+  let lastArtist = (seedFull?.artists?.[0]?.name || "").toLowerCase();
+  while (remaining.length > 0 && ordered.length < Math.max(countTarget, 12)) {
+    const diffIdx = remaining.findIndex((t) => (t.artists?.[0]?.name || "").toLowerCase() !== lastArtist);
+    const pickIdx = diffIdx >= 0 ? diffIdx : 0;
+    const [picked] = remaining.splice(pickIdx, 1);
+    ordered.push(picked);
+    lastArtist = (picked.artists?.[0]?.name || "").toLowerCase();
+  }
 
-  return collected.slice(0, Math.max(countTarget, 12));
+  return ordered;
 }
 
 // Proactively keep at least 4 upcoming clean songs queued ahead so Up Next always shows 3 tracks and music never stops
@@ -835,9 +880,13 @@ function renderNextThreeSongs(state) {
   if (upNextBox) upNextBox.style.display = "block";
 
   if (labelEl) {
-    labelEl.textContent = autoExtendEnabled && isMusicTrack(currentTrackObj)
-      ? "Up Next • Auto-Mix"
-      : "Up Next";
+    if (autoExtendEnabled && isMusicTrack(currentTrackObj)) {
+      labelEl.textContent = sessionTasteProfile.label
+        ? `Up Next • ${sessionTasteProfile.label}`
+        : "Up Next • Auto-Mix";
+    } else {
+      labelEl.textContent = "Up Next";
+    }
   }
 
   // Handle Repeat: Song explicitly so Up Next accurately reflects what plays next
@@ -1880,15 +1929,18 @@ async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffl
       }),
     });
 
-    // Proactively top up upcoming clean songs if the playlist is short or started near its end
-    ensureUpcomingQueueStocked("playlist-start", true);
+    // Build dominant genre profile for this playlist (resets session taste if user switched genres), then top up if near end
+    syncSessionTasteFromPlaylist(orderedTracks).then(() => {
+      renderNextThreeSongs(null);
+      ensureUpcomingQueueStocked("playlist-start", true);
+    });
   } catch (err) {
     showError("Playback failed: " + err.message);
   }
 }
 
 // --- Search & Curated Clean Radio ---
-// Start playing the tapped search song immediately, then seamlessly queue clean continuation tracks in the background
+// Start playing the tapped search song immediately, detect/reset genre if shifted, and queue same-genre songs
 async function playSearchedSongAsStation(track) {
   clearError();
   if (!track || !track.uri) return;
@@ -1900,10 +1952,18 @@ async function playSearchedSongAsStation(track) {
   curatedStationTitle = `${track.name || "Selected Song"} Radio`;
   document.getElementById("radio-input").value = query;
 
-  // Start the clicked song right away (zero wait!) and let Auto-Mix seamlessly populate Up Next & Spotify's queue
+  // Start the clicked song right away (zero wait!)
   await playTrackList([track], 0, { sourceType: "search", skipAutoStock: true });
   curatedStationTracks = [track];
-  setStatus(`Playing "${track.name || "song"}" — curating Up Next...`);
+
+  // Resolve genre & auto-reset session taste if the user switched to a different genre
+  const { shifted, profile } = await syncSessionTasteFromTrack(track);
+  if (shifted && profile.label) {
+    setStatus(`Switched session to ${profile.label} — curating Up Next...`);
+  } else {
+    setStatus(`Playing "${track.name || "song"}" — curating ${profile.label || "similar"} Up Next...`);
+  }
+  renderNextThreeSongs(null);
   await ensureUpcomingQueueStocked("search-seed", true);
 }
 
@@ -2057,35 +2117,48 @@ async function curateRadioStation(queryText, customTitle = "", seedTrack = null)
   extendWave = 0;
 
   try {
-    const seedArtist = (seedTrack && isCleanTrack(seedTrack) && seedTrack.artists?.[0]?.name) || "";
-    const queries = [trimmed];
-    if (seedArtist) {
-      queries.push(seedArtist, `${seedArtist} acoustic`, `${seedArtist} live`, `${seedArtist} alternative`);
-    } else {
-      queries.push(`${trimmed} acoustic`, `${trimmed} mix`, `${trimmed} hits`, `${trimmed} indie`);
-    }
-
-    const responses = await Promise.all(
-      queries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
-    );
-
     const seenUris = new Set();
     const stationTracks = [];
 
     if (seedTrack && isCleanTrack(seedTrack)) {
       seenUris.add(seedTrack.uri);
       stationTracks.push(seedTrack);
-    }
-
-    responses.forEach((res) => {
-      res.clean.forEach((tr) => {
+      await syncSessionTasteFromTrack(seedTrack, { forceReset: true });
+      const genreTracks = await fetchCleanContinuationTracks(seedTrack, seenUris, 18);
+      genreTracks.forEach((tr) => {
         if (isCleanTrack(tr) && !seenUris.has(tr.uri)) {
           seenUris.add(tr.uri);
           stationTracks.push(tr);
         }
       });
-    });
+    } else {
+      // Mood or genre keyword search: reset session taste to match the requested genre/mood
+      const inferredBucket = classifyPrimaryGenre([trimmed]);
+      resetSessionTasteProfile({
+        primaryGenre: inferredBucket,
+        genres: inferredBucket ? [trimmed.toLowerCase(), inferredBucket] : [trimmed.toLowerCase()],
+        artists: [],
+        artistIds: [],
+        seedTrackIds: [],
+        decade: null
+      });
+      const queries = inferredBucket
+        ? [`genre:"${inferredBucket}"`, trimmed, `${trimmed} hits`, `${trimmed} essentials`]
+        : [trimmed, `${trimmed} hits`, `${trimmed} essentials`, `${trimmed} classics`];
+      const responses = await Promise.all(
+        queries.map((q) => fetchCleanTracksForQuery(q).catch(() => ({ clean: [], hiddenCount: 0 })))
+      );
+      responses.forEach((res) => {
+        res.clean.forEach((tr) => {
+          if (isCleanTrack(tr) && !seenUris.has(tr.uri)) {
+            seenUris.add(tr.uri);
+            stationTracks.push(tr);
+          }
+        });
+      });
+    }
 
+    const seedArtist = (seedTrack && isCleanTrack(seedTrack) && seedTrack.artists?.[0]?.name) || "";
     curatedStationQuery = seedArtist || trimmed;
     curatedStationTitle = customTitle || `${trimmed} Radio`;
     curatedStationTracks = stationTracks;
@@ -2352,9 +2425,20 @@ async function initSpotifyPlayer() {
 
         renderNextThreeSongs(state);
 
-        // Proactively keep upcoming clean tracks stocked whenever a new music track starts
+        // Sync session genre profile on track change; if user shifted genres, reset stale tail and re-stock
         if (trackChanged && autoExtendEnabled && isMusicTrack(current)) {
-          ensureUpcomingQueueStocked("track-change", true);
+          syncSessionTasteFromTrack(current).then(({ shifted }) => {
+            if (shifted && playingQueueSourceType !== "playlist") {
+              const curIdx = resolveQueueIndex(activeQueueTracks, current, activeQueueIndex);
+              if (curIdx >= 0) {
+                activeQueueTracks = activeQueueTracks.slice(0, curIdx + 1);
+                activeQueueIndex = curIdx;
+                spotifyEnqueuedIndex = curIdx + 1;
+              }
+            }
+            renderNextThreeSongs(state);
+            ensureUpcomingQueueStocked(shifted ? "genre-shift" : "track-change", true);
+          });
         }
 
         // Safety net: keep music playing if Spotify ever hits the end of its queue unexpectedly

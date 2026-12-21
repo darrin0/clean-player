@@ -1161,11 +1161,14 @@ function renderDetailsMuteCues(track) {
 
   const full = trackLookupByUri.get(track.uri) || track;
   const { record } = getStoredMuteRecordForTrack(full);
-  const cues = (record && Array.isArray(record.windows)) ? record.windows : activeMuteWindows;
+  const cues = dedupeAndSortMuteWindows(
+    (record && Array.isArray(record.windows)) ? record.windows : activeMuteWindows
+  );
 
-  const headerNote = record?.calibrated
-    ? "Saved & shared across all users — reused automatically every time this song plays."
-    : "Auto-estimated word windows — tap Test and nudge ±0.2s to save exact timing for everyone.";
+  const allAiLocked = cues.length > 0 && cues.every((c) => typeof isAiLockedSource === "function" && isAiLockedSource(c.source));
+  const headerNote = allAiLocked
+    ? "AI-verified exact timestamps — shared across all users and reused automatically. Nudging an AI cue locks it as AI + Adjusted."
+    : "Shared across all users — Listening will automatically detect exact AI timing for any Lyrics Est. or Manual cues.";
 
   let listHtml = "";
   if (!cues || cues.length === 0) {
@@ -1174,10 +1177,14 @@ function renderDetailsMuteCues(track) {
     listHtml = cues.map((cue) => {
       const range = `${formatPreciseTimestamp(cue.startMs)} – ${formatPreciseTimestamp(cue.endMs)}`;
       const durSec = ((cue.endMs - cue.startMs) / 1000).toFixed(1);
+      const srcLabel = typeof getCueSourceLabel === "function" ? getCueSourceLabel(cue.source) : (cue.source || "Lyrics Est.");
+      const srcClass = cue.source === "ai-adjusted" || cue.source === "ai" || cue.source === "lrc-exact"
+        ? "mute-cue-source exact"
+        : "mute-cue-source";
       return `
         <div class="mute-cue-row" data-cue-id="${escapeHtml(cue.id)}">
           <div class="mute-cue-top">
-            <span class="mute-cue-word">${escapeHtml(maskSwearWordPreview(cue.word))}</span>
+            <span class="mute-cue-word">${escapeHtml(maskSwearWordPreview(cue.word))} <span class="${srcClass}">${escapeHtml(srcLabel)}</span></span>
             <span class="mute-cue-time">${escapeHtml(range)} (${durSec}s)</span>
           </div>
           <div class="mute-cue-actions">
@@ -1272,7 +1279,7 @@ function renderDetailsFilterControls() {
         <div class="autoscan-warn-box">
           <div class="autoscan-warn-title">Heads up before starting Listening (${escapeHtml(modeLabel)})</div>
           <p class="autoscan-warn-text">
-            While Listening is active, automatic lyric muting and Clean Edit switching will be <strong>temporarily turned off</strong> on songs that do not yet have exact timestamps saved, so Clean Play can clearly hear the vocals and pinpoint each swear word. Songs that already have exact timestamps saved will still be muted normally.
+            While Listening is active, automatic lyric muting, pre-AI manual filters, and Clean Edit switching will be <strong>temporarily turned off</strong> for any cue not yet verified by AI, so Clean Play can clearly hear the vocals and pinpoint every swear word in the song. Cues already verified by AI (or adjusted after AI detection) will still be muted normally.
           </p>
           <p class="autoscan-thanks-text">
             Thank you for helping build a better shared database to block swear words cleanly for everyone!

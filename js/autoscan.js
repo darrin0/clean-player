@@ -47,18 +47,20 @@ function isTabAudioCaptureSupported() {
 
 function isCurrentTrackCalibratedExact() {
   if (!currentPlayingTrack || !currentPlayingTrack.uri) return false;
+  if (autoScanPlanMode === "full") return false;
+  if (Array.isArray(activeMuteWindows) && activeMuteWindows.length > 0) {
+    // Only fully exact when EVERY cue in the song has been locked by AI / AI + Adjusted / Enhanced LRC
+    return activeMuteWindows.every((w) => typeof isAiLockedSource === "function" && isAiLockedSource(w.source));
+  }
   const full = trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack;
   const { record } = typeof getStoredMuteRecordForTrack === "function"
     ? getStoredMuteRecordForTrack(full)
     : { record: null };
-  if (record && record.calibrated) return true;
-  if (Array.isArray(activeMuteWindows) && activeMuteWindows.length > 0 && activeMuteWindows.every((w) => w.calibrated)) {
-    return true;
-  }
-  return false;
+  return Boolean(record && record.calibrated && Array.isArray(record.windows) && record.windows.length === 0);
 }
 
-// While Listening is active, turn off other filtering/muting for songs that don't yet have exact timestamps saved
+// While Listening is active, pause non-AI filters ("lrc" and pre-AI "manual") on any song that still has
+// unscanned cues or missing lyrics so Auto-Scan can hear EVERY swear word in the song cleanly.
 function isAutoScanBypassingUncalibratedFilter() {
   if (!autoScanEnabled || !autoScanCaptureActive) return false;
   if (!currentPlayingTrack || !currentPlayingTrack.uri) return false;
@@ -67,6 +69,22 @@ function isAutoScanBypassingUncalibratedFilter() {
     return false;
   }
   return !isCurrentTrackCalibratedExact();
+}
+
+// If Listening is turned on mid-song, ensure all non-AI cues ("lrc" + "manual") on the active song are queued
+function rearmAutoScanForCurrentTrack() {
+  if (!currentPlayingTrack || !currentPlayingTrack.uri) return;
+  if (isEpisodeUri(currentPlayingTrack.uri) || isRssEpisodeUri(currentPlayingTrack.uri)) return;
+  const full = trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack;
+  if (typeof isOfficialCleanEdit === "function" && isOfficialCleanEdit(full)) return;
+  if (autoScanPlanMode === "full" && autoScanTrackUri === full.uri) return;
+
+  const targets = typeof buildAutoScanTargetsFromWindows === "function"
+    ? buildAutoScanTargetsFromWindows(activeMuteWindows)
+    : [];
+  if (targets.length > 0) {
+    configureAutoScanForTrack(full, "targeted", targets);
+  }
 }
 
 function getAutoScanStateSummary() {
@@ -322,7 +340,8 @@ async function startAutoScanCapture(preferredMode = "auto") {
     if (autoScanTickInterval) clearInterval(autoScanTickInterval);
     autoScanTickInterval = setInterval(processAutoScanTick, 900);
 
-    // Immediately unmute if an uncalibrated estimate was currently muting this song
+    // Queue any non-AI cues ("lrc" or pre-AI "manual") on the currently playing song & unmute them immediately
+    rearmAutoScanForCurrentTrack();
     if (typeof evaluateSyncedLyricAutoMute === "function") {
       evaluateSyncedLyricAutoMute(currentPositionMs);
     }
@@ -493,18 +512,35 @@ async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode) {
       }
       const full = trackLookupByUri.get(trackUri) || track;
       const { record } = getStoredMuteRecordForTrack(full);
-      const existing = (record && Array.isArray(record.windows)) ? record.windows.slice() : activeMuteWindows.slice();
+      const existing = dedupeAndSortMuteWindows(
+        record && Array.isArray(record.windows) ? record.windows : activeMuteWindows
+      );
 
-      // Replace nearby uncalibrated estimates with the AI-detected exact word timestamps
-      const filteredExisting = existing.filter((oldWin) => {
-        if (oldWin.calibrated) return true;
-        return !hits.some((h) => Math.abs(oldWin.startMs - h.startMs) <= 3500);
-      });
+      // Protect any "ai-adjusted" cue (user refined an AI detection) — AI never overrides those!
+      const protectedAiAdjusted = existing.filter((w) => w.source === "ai-adjusted");
+      const acceptedHits = hits
+        .map((h) => ({ ...h, source: "ai", calibrated: true }))
+        .filter((h) => !protectedAiAdjusted.some((pa) => Math.abs(pa.startMs - h.startMs) <= 2500));
 
-      const merged = [...filteredExisting, ...hits];
-      saveWordMuteRecordForTrack(full, merged, true);
-      autoScanStatusMessage = `Detected & shared ${hits.length} exact swear timestamp(s) at ${formatPreciseTimestamp(hits[0].startMs)}`;
-      setStatus(`Auto-Scan locked exact mute at ${formatPreciseTimestamp(hits[0].startMs)} (shared with all users)`);
+      if (acceptedHits.length > 0) {
+        // Replace nearby "lrc" estimates AND pre-AI "manual" cues with the precise AI timing,
+        // while preserving all other unscanned cues' own source ("lrc"/"manual") untouched!
+        const filteredExisting = existing.filter((oldWin) => {
+          if (typeof isAiLockedSource === "function" && isAiLockedSource(oldWin.source)) return true;
+          return !acceptedHits.some((h) => Math.abs(oldWin.startMs - h.startMs) <= 3500);
+        });
+
+        const merged = [...filteredExisting, ...acceptedHits];
+        // Pass markVerifiedCleanIfEmpty=false so remaining "lrc"/"manual" cues stay unverified until scanned!
+        saveWordMuteRecordForTrack(full, merged, false);
+        const remainingCount = autoScanTargets.filter((t) => !t.scanned).length;
+        autoScanStatusMessage = remainingCount > 0
+          ? `Locked AI mute at ${formatPreciseTimestamp(acceptedHits[0].startMs)} — watching ${remainingCount} more clip${remainingCount === 1 ? "" : "s"}...`
+          : `Detected & shared ${acceptedHits.length} exact AI timestamp(s) at ${formatPreciseTimestamp(acceptedHits[0].startMs)}`;
+        setStatus(`Auto-Scan locked exact mute at ${formatPreciseTimestamp(acceptedHits[0].startMs)} (shared with all users)`);
+      } else {
+        autoScanStatusMessage = `Kept user-adjusted AI cue near ${clipLabel}`;
+      }
     } else if (trackUri === autoScanTrackUri) {
       autoScanStatusMessage = isFullSongMode
         ? `Scanned through ${formatPreciseTimestamp(slice.actualEndMs)} — clean so far`
@@ -557,6 +593,12 @@ function processAutoScanTick() {
     : (currentPositionMs || 0);
 
   if (autoScanPlanMode === "targeted") {
+    for (const target of autoScanTargets) {
+      // If user rewound or replayed before a target window, allow Auto-Scan to capture it cleanly
+      if (target.scanned && posMs < target.startMs - 500) {
+        target.scanned = false;
+      }
+    }
     for (const target of autoScanTargets) {
       if (target.scanned) continue;
       if (posMs >= target.endMs + 450) {

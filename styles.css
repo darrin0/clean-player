@@ -778,8 +778,26 @@ svg.icon-sm {
 }
 
 .mute-cue-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 700;
   color: var(--text);
+}
+
+.mute-cue-source {
+  font-size: 0.64rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.mute-cue-source.exact {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .mute-cue-time {

@@ -9,6 +9,32 @@ const MAX_WINDOWS_PER_SONG = 60;
 const MAX_SINGLE_WINDOW_MS = 10000;
 const MERGE_OVERLAP_GAP_MS = 150;
 
+const VALID_SOURCES = new Set(["lrc", "lrc-exact", "manual", "ai", "ai-adjusted"]);
+const SOURCE_PRIORITY = {
+  "lrc": 1,
+  "manual": 2,
+  "lrc-exact": 3,
+  "ai": 4,
+  "ai-adjusted": 5,
+};
+
+function isAiLockedSource(source) {
+  return source === "ai" || source === "ai-adjusted" || source === "lrc-exact";
+}
+
+function inferWindowSource(w, hasAiSibling = false) {
+  if (w && VALID_SOURCES.has(w.source)) return w.source;
+  const id = String(w?.id || "");
+  if (id.startsWith("ai_")) return "ai";
+  if (id.startsWith("lrc_enh_")) return "lrc-exact";
+  if (id.startsWith("manual_")) return "manual";
+  if (id.startsWith("lrc_est_")) {
+    if (hasAiSibling) return "lrc";
+    return w?.calibrated ? "manual" : "lrc";
+  }
+  return w?.calibrated ? "manual" : "lrc";
+}
+
 // Mirrors BLOCKED_WORD_PATTERNS in js/state.js so scanned transcripts catch the exact same profanity
 const BLOCKED_WORD_PATTERNS = [
   /\bmotherf[\*u@]ck(?:er|ers|ing|in|ed|s)?\b/i,
@@ -77,9 +103,13 @@ function findBlockedMatches(text) {
   return deduped;
 }
 
-// Validate, sanitize, sort, and deduplicate overlapping mute windows
-function sanitizeAndDedupeWindows(rawWindows, defaultCalibrated = false) {
+// Validate, sanitize, sort, and deduplicate overlapping mute windows while preserving each cue's source tool
+function sanitizeAndDedupeWindows(rawWindows) {
   if (!Array.isArray(rawWindows)) return [];
+
+  const hasAiSibling = rawWindows.some(
+    (w) => w && (w.source === "ai" || w.source === "ai-adjusted" || String(w.id || "").startsWith("ai_"))
+  );
 
   const valid = [];
   for (let i = 0; i < rawWindows.length && valid.length < MAX_WINDOWS_PER_SONG; i++) {
@@ -95,21 +125,32 @@ function sanitizeAndDedupeWindows(rawWindows, defaultCalibrated = false) {
     const endMs = Math.min(startMs + MAX_SINGLE_WINDOW_MS, Math.max(startMs + 250, rawEndMs));
     const word = String(w.word || "swear").trim().slice(0, 32) || "swear";
     const lineText = String(w.lineText || "").trim().slice(0, 140);
-    const calibrated = Boolean(w.calibrated || defaultCalibrated);
+    const source = inferWindowSource(w, hasAiSibling);
+    const calibrated = source !== "lrc";
     const id = String(w.id || `cue_${startMs}_${endMs}`).slice(0, 64);
 
-    valid.push({ id, word, startMs, endMs, lineText, calibrated });
+    valid.push({ id, word, startMs, endMs, lineText, source, calibrated });
   }
 
   valid.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
 
-  // Merge overlapping or near-duplicate windows so duplicate cues never accumulate
+  // Merge overlapping or near-duplicate windows respecting source priority (ai-adjusted > ai > lrc-exact > manual > lrc)
   const deduped = [];
   for (const w of valid) {
     const prev = deduped[deduped.length - 1];
     if (prev && w.startMs <= prev.endMs + MERGE_OVERLAP_GAP_MS) {
-      prev.endMs = Math.min(prev.startMs + MAX_SINGLE_WINDOW_MS, Math.max(prev.endMs, w.endMs));
-      prev.calibrated = Boolean(prev.calibrated || w.calibrated);
+      const prevPrio = SOURCE_PRIORITY[prev.source] || 1;
+      const curPrio = SOURCE_PRIORITY[w.source] || 1;
+      if (curPrio > prevPrio) {
+        // Higher-priority tool replaces lower-priority timing cleanly
+        prev.id = w.id;
+        prev.startMs = w.startMs;
+        prev.endMs = w.endMs;
+        prev.source = w.source;
+        prev.calibrated = w.calibrated;
+      } else if (curPrio === prevPrio) {
+        prev.endMs = Math.min(prev.startMs + MAX_SINGLE_WINDOW_MS, Math.max(prev.endMs, w.endMs));
+      }
       if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
         prev.word = prev.word === "swear"
           ? w.word
@@ -131,16 +172,20 @@ function rowToRecord(row) {
   let windows = [];
   try {
     const parsed = JSON.parse(row.windows_json || "[]");
-    windows = sanitizeAndDedupeWindows(parsed, Boolean(row.calibrated));
+    windows = sanitizeAndDedupeWindows(parsed);
   } catch {
     windows = [];
   }
+  const allAiLocked = windows.length > 0
+    ? windows.every((w) => isAiLockedSource(w.source))
+    : Boolean(row.calibrated);
   return {
     songKey: row.song_key,
     trackName: row.track_name || "Untitled",
     artist: row.artist || "",
     uri: row.uri || "",
     calibrated: Boolean(row.calibrated),
+    allAiVerified: allAiLocked,
     updatedAt: Number(row.updated_at) || 0,
     revision: Number(row.revision) || 1,
     windows,
@@ -185,16 +230,18 @@ function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs) {
     const matches = findBlockedMatches(wordText);
     if (!matches.length) return;
     const rawStart = Math.max(0, Math.round((Number(relStartSec) || 0) * 1000));
-    const rawEnd = Math.max(rawStart + 220, Math.round((Number(relEndSec) || (rawStart / 1000 + 0.45)) * 1000));
-    // Pad tightly around the detected word so syllables aren't clipped
-    const startMs = Math.max(0, baseMs + rawStart - 140);
-    const endMs = Math.min(baseMs + durMs + 300, baseMs + rawEnd + 140);
+    const parsedEnd = Math.round((Number(relEndSec) || (rawStart / 1000 + 0.45)) * 1000);
+    // Cap stretched single-word Whisper durations so mutes stay tight around just the word (~0.45s–1.1s)
+    const clampedEnd = Math.min(rawStart + 1000, Math.max(rawStart + 240, parsedEnd));
+    const startMs = Math.max(0, baseMs + rawStart - 130);
+    const endMs = Math.min(baseMs + durMs + 250, baseMs + clampedEnd + 130);
     hits.push({
       id: `ai_${startMs}_${endMs}`,
       word: matches[0].word,
       startMs,
       endMs: Math.max(startMs + 420, endMs),
       lineText: String(contextLine || wordText || "").trim().slice(0, 140),
+      source: "ai",
       calibrated: true,
     });
   };
@@ -251,7 +298,7 @@ function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs) {
     }
   }
 
-  return sanitizeAndDedupeWindows(hits, true);
+  return sanitizeAndDedupeWindows(hits);
 }
 
 async function handleGetMute(url, env) {
@@ -312,26 +359,36 @@ async function handlePostMute(request, env) {
   const artist = String(body?.artist || "").trim().slice(0, 120);
   const uri = String(body?.uri || "").trim().slice(0, 120);
   const incomingCalibrated = Boolean(body?.calibrated);
-  const windows = sanitizeAndDedupeWindows(body?.windows, incomingCalibrated);
-  const calibratedFlag = incomingCalibrated || windows.some((w) => w.calibrated) ? 1 : 0;
+  const windows = sanitizeAndDedupeWindows(body?.windows);
+  const incomingMaxPrio = windows.reduce((mx, w) => Math.max(mx, SOURCE_PRIORITY[w.source] || 1), 0);
+  const allIncomingAiLocked = windows.length > 0 && windows.every((w) => isAiLockedSource(w.source));
+  const calibratedFlag = (incomingCalibrated && windows.length === 0) || allIncomingAiLocked || windows.some((w) => w.source !== "lrc") ? 1 : 0;
 
-  // Check existing row so uncalibrated auto-LRC estimates never overwrite human/AI-calibrated timing
+  // Check existing row so raw uncalibrated LRC estimates never overwrite manual/AI timing
   const existing = await env.DB.prepare(
     "SELECT song_key, track_name, artist, uri, calibrated, windows_json, updated_at, revision FROM song_mutes WHERE song_key = ?"
   )
     .bind(songKey)
     .first();
 
-  if (existing && Number(existing.calibrated) === 1 && calibratedFlag === 0) {
-    return jsonResponse({
-      ok: true,
-      skipped: true,
-      reason: "Existing calibrated record preserved",
-      record: rowToRecord(existing),
-    });
+  if (existing) {
+    const existingRec = rowToRecord(existing);
+    const existingMaxPrio = (existingRec?.windows || []).reduce(
+      (mx, w) => Math.max(mx, SOURCE_PRIORITY[w.source] || 1),
+      existingRec?.calibrated ? 2 : 1
+    );
+    // Preserve existing higher-priority calibrated/AI/manual data against pure raw LRC uploads
+    if (incomingMaxPrio <= 1 && !incomingCalibrated && existingMaxPrio >= 2) {
+      return jsonResponse({
+        ok: true,
+        skipped: true,
+        reason: "Existing calibrated record preserved",
+        record: existingRec,
+      });
+    }
   }
 
-  if (!existing && windows.length === 0 && calibratedFlag === 0) {
+  if (!existing && windows.length === 0 && !incomingCalibrated) {
     return jsonResponse({ ok: true, skipped: true, reason: "Nothing to store", record: null });
   }
 
@@ -359,6 +416,7 @@ async function handlePostMute(request, env) {
       event: "mute_record_saved",
       songKey,
       calibrated: Boolean(calibratedFlag),
+      allAiVerified: allIncomingAiLocked || (incomingCalibrated && windows.length === 0),
       windowCount: windows.length,
       revision: nextRevision,
     })
@@ -372,6 +430,7 @@ async function handlePostMute(request, env) {
       artist,
       uri: uri || existing?.uri || "",
       calibrated: Boolean(calibratedFlag),
+      allAiVerified: allIncomingAiLocked || (incomingCalibrated && windows.length === 0),
       updatedAt: now,
       revision: nextRevision,
       windows,

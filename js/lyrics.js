@@ -19,6 +19,44 @@ const swappedCleanEditUris = new Set(); // URIs confirmed as studio Clean / Radi
 const OFFICIAL_CLEAN_EDIT_REGEX = /\b(?:radio\s+edit|radio\s+version|clean\s+edit|clean\s+version|edited\s+version|clean\s+album)\b|[\(\[]\s*(?:clean|edited|radio(?:\s+edit|\s+version)?)\s*[\)\]]/i;
 const AVOID_ALT_VERSION_REGEX = /\b(?:karaoke|tribute|lullaby|8-bit|kidz\s+bop|instrumental|cover|remix|sped\s+up|slowed)\b/i;
 
+// Per-cue source tracking & precedence:
+// ai-adjusted (user tuned an AI hit) > ai (Auto-Scan Whisper) > lrc-exact (Enhanced LRC) > manual (user marked pre-AI) > lrc (line estimate)
+const CUE_VALID_SOURCES = new Set(["lrc", "lrc-exact", "manual", "ai", "ai-adjusted"]);
+const CUE_SOURCE_PRIORITY = {
+  "lrc": 1,
+  "manual": 2,
+  "lrc-exact": 3,
+  "ai": 4,
+  "ai-adjusted": 5,
+};
+
+function isAiLockedSource(source) {
+  return source === "ai" || source === "ai-adjusted" || source === "lrc-exact";
+}
+
+function inferCueSource(w, hasAiSibling = false) {
+  if (w && CUE_VALID_SOURCES.has(w.source)) return w.source;
+  const id = String(w?.id || "");
+  if (id.startsWith("ai_")) return "ai";
+  if (id.startsWith("lrc_enh_")) return "lrc-exact";
+  if (id.startsWith("manual_")) return "manual";
+  if (id.startsWith("lrc_est_")) {
+    if (hasAiSibling) return "lrc";
+    return w?.calibrated ? "manual" : "lrc";
+  }
+  return w?.calibrated ? "manual" : "lrc";
+}
+
+function getCueSourceLabel(source) {
+  switch (source) {
+    case "ai-adjusted": return "AI + Adjusted";
+    case "ai": return "AI";
+    case "lrc-exact": return "Lyrics Exact";
+    case "manual": return "Manual";
+    default: return "Lyrics Est.";
+  }
+}
+
 // --- Persistent Exact Word-Mute Store (localStorage) ---
 let storedWordMutes = loadStoredWordMutes();
 
@@ -55,20 +93,27 @@ function persistStoredWordMutes() {
   } catch (e3) {}
 }
 
-// Validate, sort, and merge overlapping/duplicate windows so repeated marks never create duplicate cues
-function dedupeAndSortMuteWindows(windows, defaultCalibrated = false) {
-  const valid = (windows || [])
+// Validate, sort, and merge overlapping/duplicate windows while preserving each cue's own source tool
+function dedupeAndSortMuteWindows(windows) {
+  const list = Array.isArray(windows) ? windows : [];
+  const hasAiSibling = list.some(
+    (w) => w && (w.source === "ai" || w.source === "ai-adjusted" || String(w.id || "").startsWith("ai_"))
+  );
+
+  const valid = list
     .filter((w) => w && Number.isFinite(Number(w.startMs)) && Number.isFinite(Number(w.endMs)) && Number(w.endMs) > Number(w.startMs))
     .map((w, idx) => {
       const startMs = Math.max(0, Math.round(Number(w.startMs)));
       const endMs = Math.min(startMs + 10000, Math.max(startMs + 250, Math.round(Number(w.endMs))));
+      const source = inferCueSource(w, hasAiSibling);
       return {
         id: w.id || `w_${startMs}_${endMs}_${idx}`,
         word: String(w.word || "swear").trim().slice(0, 32) || "swear",
         startMs,
         endMs,
         lineText: String(w.lineText || "").trim().slice(0, 140),
-        calibrated: Boolean(w.calibrated || defaultCalibrated)
+        source,
+        calibrated: source !== "lrc"
       };
     })
     .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
@@ -77,8 +122,17 @@ function dedupeAndSortMuteWindows(windows, defaultCalibrated = false) {
   for (const w of valid) {
     const prev = merged[merged.length - 1];
     if (prev && w.startMs <= prev.endMs + 150) {
-      prev.endMs = Math.min(prev.startMs + 10000, Math.max(prev.endMs, w.endMs));
-      prev.calibrated = Boolean(prev.calibrated || w.calibrated);
+      const prevPrio = CUE_SOURCE_PRIORITY[prev.source] || 1;
+      const curPrio = CUE_SOURCE_PRIORITY[w.source] || 1;
+      if (curPrio > prevPrio) {
+        prev.id = w.id;
+        prev.startMs = w.startMs;
+        prev.endMs = w.endMs;
+        prev.source = w.source;
+        prev.calibrated = w.calibrated;
+      } else if (curPrio === prevPrio) {
+        prev.endMs = Math.min(prev.startMs + 10000, Math.max(prev.endMs, w.endMs));
+      }
       if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
         prev.word = prev.word === "swear"
           ? w.word
@@ -139,9 +193,10 @@ async function pushSharedMuteRecord(songKey, record) {
         artist: data.record.artist || record.artist,
         uri: data.record.uri || record.uri,
         calibrated: Boolean(data.record.calibrated),
+        allAiVerified: Boolean(data.record.allAiVerified),
         updatedAt: Number(data.record.updatedAt) || Date.now(),
         revision: Number(data.record.revision) || 1,
-        windows: dedupeAndSortMuteWindows(data.record.windows, Boolean(data.record.calibrated))
+        windows: dedupeAndSortMuteWindows(data.record.windows)
       };
       storedWordMutes[songKey] = canonical;
       persistStoredWordMutes();
@@ -189,13 +244,13 @@ function getStoredMuteRecordForTrack(track) {
   return { key, record: null };
 }
 
-function saveWordMuteRecordForTrack(track, windows, calibrated = false, opts = {}) {
+function saveWordMuteRecordForTrack(track, windows, markVerifiedCleanIfEmpty = false, opts = {}) {
   if (!track) return;
   const full = (track.uri && trackLookupByUri.get(track.uri)) || track;
   const key = getWordMuteSongKey(full);
   if (!key) return;
 
-  const cleanedWindows = dedupeAndSortMuteWindows(windows, calibrated);
+  const cleanedWindows = dedupeAndSortMuteWindows(windows);
 
   // Prevent duplicate entries under both legacy URI key and canonical song::artist key
   if (full.uri && full.uri !== key && storedWordMutes[full.uri]) {
@@ -203,11 +258,17 @@ function saveWordMuteRecordForTrack(track, windows, calibrated = false, opts = {
   }
 
   const prev = storedWordMutes[key];
+  const allAiVerified = cleanedWindows.length > 0
+    ? cleanedWindows.every((w) => isAiLockedSource(w.source))
+    : Boolean(markVerifiedCleanIfEmpty);
+  const hasAnyNonLrc = cleanedWindows.some((w) => w.source !== "lrc");
+
   const nextRecord = {
     trackName: full.name || "Untitled",
     artist: full.artists?.[0]?.name || "",
     uri: full.uri || prev?.uri || "",
-    calibrated: Boolean(calibrated || cleanedWindows.some((w) => w.calibrated)),
+    calibrated: Boolean((markVerifiedCleanIfEmpty && cleanedWindows.length === 0) || hasAnyNonLrc),
+    allAiVerified,
     updatedAt: Number(opts.updatedAt) || Date.now(),
     revision: Number(opts.revision) || (Number(prev?.revision) || 0),
     windows: cleanedWindows
@@ -294,8 +355,9 @@ function refreshLyricStatusBadgeForActiveWindows() {
     return;
   }
   if (activeMuteWindows.length > 0) {
-    const hasCalibrated = activeMuteWindows.some((w) => w.calibrated);
-    const label = hasCalibrated ? "Exact Mute" : "Word Mute";
+    const allAi = activeMuteWindows.every((w) => isAiLockedSource(w.source));
+    const hasCalibrated = activeMuteWindows.some((w) => w.source !== "lrc");
+    const label = allAi ? "AI Exact Mute" : (hasCalibrated ? "Exact Mute" : "Word Mute");
     const suffix = isUsingRemoteSpeaker() && remoteVolumeUnsupported ? " (Local Only)" : "";
     setLyricStatusBadge(
       `${label} (${activeMuteWindows.length})${suffix}`,
@@ -328,14 +390,15 @@ function updateLyricMuteButton() {
   }
 }
 
+// Target EVERY cue that has NOT yet been verified by AI (both "lrc" estimates AND pre-AI "manual" marks!)
 function buildAutoScanTargetsFromWindows(windows) {
-  return (windows || [])
-    .filter((w) => w && !w.calibrated)
+  return dedupeAndSortMuteWindows(windows)
+    .filter((w) => w && !isAiLockedSource(w.source))
     .map((w, idx) => ({
       id: w.id || `tgt_${idx}`,
       startMs: Math.max(0, w.startMs - 2500),
       endMs: w.endMs + 2500,
-      promptHint: w.lineText || w.word || "",
+      promptHint: w.lineText && w.lineText !== "Marked manually" ? w.lineText : (w.word || ""),
     }));
 }
 
@@ -597,6 +660,7 @@ function extractWordMuteWindowsFromLrc(lines) {
           startMs: Math.max(0, tok.startMs - 160),
           endMs: tok.startMs + dur + 120,
           lineText: line.text,
+          source: "lrc-exact",
           calibrated: true
         });
       });
@@ -623,6 +687,7 @@ function extractWordMuteWindowsFromLrc(lines) {
         startMs: Math.max(0, Math.round(startMs)),
         endMs: Math.round(Math.max(startMs + 550, endMs)),
         lineText: line.text,
+        source: "lrc",
         calibrated: false
       });
     });
@@ -712,7 +777,7 @@ async function loadSyncedLyricsForTrack(track) {
   let activeRecord = localRecord || null;
   if (activeRecord && Array.isArray(activeRecord.windows)) {
     if (activeRecord.windows.length > 0) {
-      activeMuteWindows = dedupeAndSortMuteWindows(activeRecord.windows, Boolean(activeRecord.calibrated));
+      activeMuteWindows = dedupeAndSortMuteWindows(activeRecord.windows);
       refreshLyricStatusBadgeForActiveWindows();
     } else if (activeRecord.calibrated) {
       activeMuteWindows = [];
@@ -736,12 +801,13 @@ async function loadSyncedLyricsForTrack(track) {
 
   if (sharedRecord && Array.isArray(sharedRecord.windows)) {
     const sharedIsNewer = !activeRecord
+      || (sharedRecord.allAiVerified && !activeRecord.allAiVerified)
       || (sharedRecord.calibrated && !activeRecord.calibrated)
       || (Number(sharedRecord.revision) || 0) > (Number(activeRecord.revision) || 0)
       || (Number(sharedRecord.updatedAt) || 0) > (Number(activeRecord.updatedAt) || 0);
 
     if (sharedIsNewer) {
-      saveWordMuteRecordForTrack(full, sharedRecord.windows, Boolean(sharedRecord.calibrated), {
+      saveWordMuteRecordForTrack(full, sharedRecord.windows, Boolean(sharedRecord.calibrated && sharedRecord.windows.length === 0), {
         skipCloudSync: true,
         updatedAt: sharedRecord.updatedAt,
         revision: sharedRecord.revision
@@ -756,19 +822,24 @@ async function loadSyncedLyricsForTrack(track) {
   // If we now have a saved/shared record (either with mute cues or explicitly calibrated clean), use it!
   if (activeRecord && Array.isArray(activeRecord.windows)) {
     if (activeRecord.windows.length > 0) {
-      activeMuteWindows = dedupeAndSortMuteWindows(activeRecord.windows, Boolean(activeRecord.calibrated));
-      refreshLyricStatusBadgeForActiveWindows();
-      const sourceLabel = sharedRecord ? "shared" : (activeRecord.calibrated ? "exact" : "saved");
-      setStatus(`Loaded ${activeMuteWindows.length} ${sourceLabel} mute timestamp(s) for "${full.name || "song"}"`);
+      activeMuteWindows = dedupeAndSortMuteWindows(activeRecord.windows);
       if (!sharedRecord && songKey) {
         // Backfill older local-only records into the shared D1 database
         pushSharedMuteRecord(songKey, activeRecord);
       }
-      if (!activeRecord.calibrated) {
-        if (typeof configureAutoScanForTrack === "function") {
-          configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(activeMuteWindows));
-        }
-        // Skip Clean Edit auto-swap while Listening is actively capturing uncalibrated timestamps
+
+      // Queue Auto-Scan for EVERY cue not yet verified by AI (both "lrc" estimates and pre-AI "manual" marks!)
+      const pendingTargets = buildAutoScanTargetsFromWindows(activeMuteWindows);
+      if (pendingTargets.length > 0 && typeof configureAutoScanForTrack === "function") {
+        configureAutoScanForTrack(full, "targeted", pendingTargets);
+      }
+
+      refreshLyricStatusBadgeForActiveWindows();
+      const sourceLabel = sharedRecord ? "shared" : (activeRecord.calibrated ? "exact" : "saved");
+      setStatus(`Loaded ${activeMuteWindows.length} ${sourceLabel} mute timestamp(s) for "${full.name || "song"}"`);
+
+      if (pendingTargets.length > 0) {
+        // Skip Clean Edit auto-swap while Listening is actively capturing uncalibrated/manual timestamps
         if (!(typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled)) {
           findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
             if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
@@ -820,13 +891,13 @@ async function loadSyncedLyricsForTrack(track) {
       } else if (extractedWindows.length > 0) {
         activeMuteWindows = extractedWindows;
         // Persist the computed word-level timestamps so future plays load them immediately
-        const allCalibrated = extractedWindows.every((w) => w.calibrated);
-        saveWordMuteRecordForTrack(full, extractedWindows, allCalibrated);
-        if (!allCalibrated && typeof configureAutoScanForTrack === "function") {
+        const allAiLocked = extractedWindows.every((w) => isAiLockedSource(w.source));
+        saveWordMuteRecordForTrack(full, extractedWindows, false);
+        if (!allAiLocked && typeof configureAutoScanForTrack === "function") {
           configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(extractedWindows));
         }
         refreshLyricStatusBadgeForActiveWindows();
-        if (typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled && !allCalibrated) {
+        if (typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled && !allAiLocked) {
           setStatus(`Listening for exact swear timestamps on "${full.name || "song"}" (uncalibrated filter paused)`);
         } else {
           setStatus(`Word mute armed (${extractedWindows.length}) — checking for official Clean Edit...`);
@@ -875,40 +946,43 @@ function markSwearAtCurrentTimestamp(track, wordLabel = "swear") {
   const startMs = Math.max(0, nowPos - 900);
   const endMs = Math.max(startMs + 600, nowPos + 150);
   const { record } = getStoredMuteRecordForTrack(full);
-  const existing = (record && Array.isArray(record.windows) ? record.windows.slice() : activeMuteWindows.slice());
+  const existing = dedupeAndSortMuteWindows(record && Array.isArray(record.windows) ? record.windows : activeMuteWindows);
   existing.push({
     id: `manual_${Date.now()}`,
     word: (wordLabel || "swear").trim() || "swear",
     startMs,
     endMs,
     lineText: "Marked manually",
+    source: "manual",
     calibrated: true
   });
-  saveWordMuteRecordForTrack(full, existing, true);
-  setStatus(`Saved & shared exact mute cue at ${formatPreciseTimestamp(startMs)} – ${formatPreciseTimestamp(endMs)}`);
+  saveWordMuteRecordForTrack(full, existing, false);
+  setStatus(`Saved & shared manual mute cue at ${formatPreciseTimestamp(startMs)} – ${formatPreciseTimestamp(endMs)}`);
 }
 
 function adjustWordMuteCue(track, cueId, deltaStartMs, deltaEndMs) {
   if (!track || !cueId) return;
   const full = trackLookupByUri.get(track.uri) || track;
   const { record } = getStoredMuteRecordForTrack(full);
-  const list = (record && Array.isArray(record.windows) ? record.windows.slice() : activeMuteWindows.slice());
+  const list = dedupeAndSortMuteWindows(record && Array.isArray(record.windows) ? record.windows : activeMuteWindows);
   const updated = list.map((w) => {
     if (w.id !== cueId) return w;
     const nextStart = Math.max(0, w.startMs + deltaStartMs);
     const nextEnd = Math.max(nextStart + 300, w.endMs + deltaEndMs);
-    return { ...w, startMs: nextStart, endMs: nextEnd, calibrated: true };
+    // Manual adjustment ONLY locks/overrides AI if AI detected this cue first ("ai" -> "ai-adjusted")
+    const nextSource = (w.source === "ai" || w.source === "ai-adjusted") ? "ai-adjusted" : "manual";
+    return { ...w, startMs: nextStart, endMs: nextEnd, source: nextSource, calibrated: true };
   });
-  saveWordMuteRecordForTrack(full, updated, true);
+  saveWordMuteRecordForTrack(full, updated, false);
 }
 
 function deleteWordMuteCue(track, cueId) {
   if (!track || !cueId) return;
   const full = trackLookupByUri.get(track.uri) || track;
   const { record } = getStoredMuteRecordForTrack(full);
-  const list = (record && Array.isArray(record.windows) ? record.windows.slice() : activeMuteWindows.slice());
+  const list = dedupeAndSortMuteWindows(record && Array.isArray(record.windows) ? record.windows : activeMuteWindows);
   const remaining = list.filter((w) => w.id !== cueId);
-  saveWordMuteRecordForTrack(full, remaining, true);
+  saveWordMuteRecordForTrack(full, remaining, remaining.length === 0);
 }
 
 // --- Volume Control & Real-Time Evaluation ---
@@ -960,12 +1034,17 @@ async function evaluateSyncedLyricAutoMute(posMs) {
   if ((!player && !isUsingRemoteSpeaker()) || isMuted || currentRssEpisodeObj) return;
   if (lyricMuteTransitionBusy) return;
 
-  // When Listening is active on a song that doesn't yet have exact calibrated timestamps,
-  // disable other mute filtering so Auto-Scan can clearly hear and pinpoint the swear words.
-  const bypassingForScan = typeof isAutoScanBypassingUncalibratedFilter === "function"
-    && isAutoScanBypassingUncalibratedFilter();
+  // Per-cue Listening bypass: when Listening is active, disable muting on any cue that is NOT
+  // AI-verified ("lrc" estimates and pre-AI "manual" marks) so Auto-Scan can hear ALL remaining
+  // swear words in the song — while still muting cues already locked by AI / AI + Adjusted!
+  const listeningActive = typeof autoScanEnabled !== "undefined" && autoScanEnabled
+    && typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive;
 
-  if (!lyricMuteEnabled || activeMuteWindows.length === 0 || bypassingForScan) {
+  const eligibleWindows = listeningActive
+    ? activeMuteWindows.filter((w) => isAiLockedSource(w.source))
+    : activeMuteWindows;
+
+  if (!lyricMuteEnabled || eligibleWindows.length === 0) {
     if (lyricAutoMutedActive) {
       lyricMuteTransitionBusy = true;
       lyricAutoMutedActive = false;
@@ -980,7 +1059,7 @@ async function evaluateSyncedLyricAutoMute(posMs) {
 
   const pos = Number(posMs) || 0;
   const lookaheadPos = pos + LYRIC_LOOKAHEAD_MS;
-  const shouldMute = activeMuteWindows.some(
+  const shouldMute = eligibleWindows.some(
     (w) => lookaheadPos >= w.startMs && pos <= w.endMs + LYRIC_TAIL_PAD_MS
   );
 

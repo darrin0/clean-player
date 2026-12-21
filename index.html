@@ -934,9 +934,10 @@
   ></script>
   <script>
     // =========================================================
-    // 1. SPOTIFY DEVELOPER APP CLIENT ID
+    // 1. SPOTIFY DEVELOPER APP CLIENT ID & RSS WORKER PROXY
     // =========================================================
     const CLIENT_ID = "4e43e68547654acb88ecb26145d83b46";
+    const RSS_PROXY_URL = "https://clean-play-rss.tvstandselect.workers.dev";
     const REDIRECT_URI = window.location.origin + window.location.pathname;
     const SCOPES = [
       "streaming",
@@ -1123,6 +1124,16 @@
 
     async function fetchTextWithCorsFallback(url) {
       try {
+        const res = await fetch(`${RSS_PROXY_URL}/?url=${encodeURIComponent(url)}`);
+        if (res.ok) {
+          const body = await res.text();
+          if (body && body.trim() && (body.includes("<rss") || body.includes("<feed") || body.includes("<channel"))) {
+            return body;
+          }
+        }
+      } catch (e) {}
+
+      try {
         const direct = await fetch(url);
         if (direct.ok) {
           const txt = await direct.text();
@@ -1164,7 +1175,7 @@
       }
 
       throw new Error(
-        "Could not fetch RSS feed (blocked by CORS, proxy timeout, or NextDNS/Family Link). Check allorigins.win, corsproxy.io, cors.eu.org, and the feed host."
+        "Could not fetch RSS feed via Cloudflare Worker (clean-play-rss.tvstandselect.workers.dev) or fallbacks. Check NextDNS/Family Link logs."
       );
     }
 

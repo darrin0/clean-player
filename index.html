@@ -9,6 +9,7 @@
   <link rel="manifest" href="./manifest.json" />
   <title>Clean Play</title>
   <style>
+    /* Theme skins driven by body[data-skin] CSS custom properties (dark, light, 3d, girly) */
     :root,
     body[data-skin="dark"] {
       --bg: #121212;
@@ -727,6 +728,7 @@
     <button id="login-btn">Connect Spotify</button>
   </div>
 
+  <!-- Main authenticated workspace: tabbed views for Playlists, Search, Podcasts, Radio, and Recent -->
   <main id="app" style="display:none;">
     <div class="nav-tabs">
       <button id="tab-playlists-btn" class="active-toggle">Playlists</button>
@@ -940,6 +942,7 @@
     </div>
   </div>
 
+  <!-- Fixed bottom audio bar: now-playing metadata, seek controls, collapsible Up Next queue, and playback toggles -->
   <div id="player-bar" class="player-bar">
     <div class="now-playing-row">
       <div class="now-playing">
@@ -1245,6 +1248,7 @@
       return !badCat;
     }
 
+    // Fetch an RSS XML feed via the dedicated Cloudflare Worker first, falling back to direct fetch and public CORS proxies
     async function fetchTextWithCorsFallback(url) {
       try {
         const res = await fetch(`${RSS_PROXY_URL}/?url=${encodeURIComponent(url)}`);
@@ -1302,6 +1306,7 @@
       );
     }
 
+    // Parse RSS XML into a normalized show/episode structure while filtering out explicit or blocked items
     function parseRssFeedXml(xmlText, feedUrl) {
       const parser = new DOMParser();
       const doc = parser.parseFromString(xmlText, "application/xml");
@@ -1405,6 +1410,7 @@
       };
     }
 
+    // Lazily create a shared HTML5 <audio> element for RSS podcasts (supports custom playback speeds)
     function ensureRssAudioElement() {
       if (rssAudio) return rssAudio;
       rssAudio = new Audio();
@@ -1849,6 +1855,7 @@
       });
     }
 
+    // Fetch timestamped LRC lyrics from LRCLIB for the current Spotify track and flag lines with blocked words
     async function loadSyncedLyricsForTrack(track) {
       if (!track || !track.uri || !navigator.onLine) return;
       if (currentSyncedTrackUri === track.uri) return;
@@ -1888,6 +1895,7 @@
       }
     }
 
+    // Temporarily mute Spotify playback slightly ahead of any flagged lyric line and restore volume afterward
     async function evaluateSyncedLyricAutoMute(posMs) {
       if (!player || isMuted || currentRssEpisodeObj) return;
       if (!lyricMuteEnabled || syncedLyricLines.length === 0) {
@@ -2281,7 +2289,7 @@
       box.style.display = "none";
     }
 
-    // --- PKCE Auth Helpers ---
+    // --- PKCE Auth Helpers (client-side OAuth 2.0 flow with no backend secret required) ---
     function generateRandomString(length) {
       const possible = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
       const values = crypto.getRandomValues(new Uint8Array(length));
@@ -2390,7 +2398,7 @@
       return localStorage.getItem("sp_access_token");
     }
 
-    // --- Spotify Web API Calls ---
+    // --- Spotify Web API Calls (automatically refreshes expired access tokens before each request) ---
     async function spotifyFetch(endpoint, options = {}) {
       if (!navigator.onLine) {
         throw new Error("Device is offline. Reconnect to Wi-Fi or mobile data to stream or search Spotify.");
@@ -3661,6 +3669,7 @@
       });
     }
 
+    // Build a clean radio station by running several parallel Spotify track searches and deduplicating non-explicit hits
     async function curateRadioStation(queryText, customTitle = "", seedTrack = null) {
       clearError();
       const trimmed = queryText.trim();
@@ -3941,7 +3950,7 @@
       }[m]));
     }
 
-    // --- Spotify Web Playback SDK ---
+    // --- Spotify Web Playback SDK (registers this browser tab as a playable Spotify Connect device) ---
     async function initSpotifyPlayer() {
       const token = await getValidToken();
       if (!token) {
@@ -4217,7 +4226,7 @@
       else if (player) player.nextTrack();
     };
 
-    // --- Boot ---
+    // --- Boot: handle Spotify OAuth redirect callback, restore session, and connect the audio player ---
     (async function init() {
       const params = new URLSearchParams(window.location.search);
       const authError = params.get("error");

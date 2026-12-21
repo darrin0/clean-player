@@ -1,3 +1,4 @@
+// Cache identifier and core static assets that make up the offline app shell
 const CACHE_NAME = "clean-player-shell-v1";
 const APP_SHELL_URLS = [
   "./",
@@ -5,6 +6,7 @@ const APP_SHELL_URLS = [
   "./manifest.json"
 ];
 
+// Install phase: precache the app shell and activate the new worker immediately
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_URLS))
@@ -12,6 +14,7 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
+// Activate phase: delete outdated caches from older versions and take control of open tabs
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
@@ -25,6 +28,7 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+// Fetch interceptor: serve fresh app shell files when online, falling back to cache offline
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;

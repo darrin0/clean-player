@@ -1458,22 +1458,30 @@ async function confirmCreatePlaylist(e) {
   createBtn.textContent = "Creating...";
 
   try {
-    if (!currentUserId) {
-      const profile = await spotifyFetch("/me");
-      currentUserId = profile && profile.id;
-    }
-    if (!currentUserId) {
-      throw new Error("Missing Spotify user ID.");
+    const payload = JSON.stringify({
+      name,
+      public: false,
+      description: "Created in Clean Play",
+    });
+
+    // Spotify's 2026 Web API uses POST /me/playlists (legacy /users/{id}/playlists was removed)
+    try {
+      await spotifyFetch("/me/playlists", {
+        method: "POST",
+        body: payload,
+      });
+    } catch (primaryErr) {
+      if (!currentUserId) {
+        const profile = await spotifyFetch("/me").catch(() => null);
+        currentUserId = profile && profile.id;
+      }
+      if (!currentUserId) throw primaryErr;
+      await spotifyFetch(`/users/${encodeURIComponent(currentUserId)}/playlists`, {
+        method: "POST",
+        body: payload,
+      });
     }
 
-    await spotifyFetch(`/users/${encodeURIComponent(currentUserId)}/playlists`, {
-      method: "POST",
-      body: JSON.stringify({
-        name,
-        public: false,
-        description: "Created in Clean Play",
-      }),
-    });
     cachedPlaylists = [];
     closeCreatePlaylistModal();
     setStatus(`Created playlist "${name}"`);
@@ -1928,22 +1936,26 @@ async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
 
     const shufflePlayBtn = document.createElement("button");
     shufflePlayBtn.className = "secondary";
-    shufflePlayBtn.textContent = "Shuffle Now";
+    shufflePlayBtn.textContent = "Shuffle";
+    shufflePlayBtn.title = "Shuffle Now";
     shufflePlayBtn.onclick = () => playPlaylistCollection(playlistUri, playableTracks, 0, true);
 
     const dlListBtn = document.createElement("button");
     dlListBtn.className = "secondary";
-    dlListBtn.textContent = "Download List";
+    dlListBtn.textContent = "Download";
+    dlListBtn.title = "Download List";
     dlListBtn.onclick = () => downloadPlaylistManifest(playlistName, playableTracks);
 
     const renPlBtn = document.createElement("button");
     renPlBtn.className = "secondary";
     renPlBtn.textContent = "Rename";
+    renPlBtn.title = "Rename Playlist";
     renPlBtn.onclick = () => openRenamePlaylistModal(playlistId, playlistName);
 
     const delPlBtn = document.createElement("button");
     delPlBtn.className = "danger playlist-delete-btn";
     delPlBtn.textContent = "Delete";
+    delPlBtn.title = "Delete Playlist";
     delPlBtn.onclick = () => openDeletePlaylistModal(playlistId, playlistName, playlistUri);
 
     secondaryRow.appendChild(shufflePlayBtn);
@@ -1985,7 +1997,9 @@ async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
         </div>
         <div class="item-actions">
           <button class="secondary radio-btn">Radio</button>
-          <button class="danger">Remove</button>
+          <button class="danger icon-remove-btn" aria-label="Remove from playlist" title="Remove from playlist">
+            <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
         </div>
       `;
       div.querySelector(".item-main").onclick = () =>
@@ -2485,29 +2499,30 @@ async function extendCuratedStation(appendAndPlayRemaining = false) {
 async function saveCuratedStationAsPlaylist() {
   clearError();
   if (!curatedStationTracks.length) return;
-  if (!currentUserId) {
-    try {
-      const profile = await spotifyFetch("/me");
-      currentUserId = profile && profile.id;
-    } catch (err) {
-      showError("Could not verify account ID: " + err.message);
-      return;
-    }
-  }
-  if (!currentUserId) {
-    showError("Missing Spotify user ID to create playlist.");
-    return;
-  }
 
   try {
-    const created = await spotifyFetch(`/users/${encodeURIComponent(currentUserId)}/playlists`, {
-      method: "POST",
-      body: JSON.stringify({
-        name: curatedStationTitle || "Curated Radio",
-        public: false,
-        description: "Curated in Clean Play",
-      }),
+    const payload = JSON.stringify({
+      name: curatedStationTitle || "Curated Radio",
+      public: false,
+      description: "Curated in Clean Play",
     });
+    let created;
+    try {
+      created = await spotifyFetch("/me/playlists", {
+        method: "POST",
+        body: payload,
+      });
+    } catch (primaryErr) {
+      if (!currentUserId) {
+        const profile = await spotifyFetch("/me").catch(() => null);
+        currentUserId = profile && profile.id;
+      }
+      if (!currentUserId) throw primaryErr;
+      created = await spotifyFetch(`/users/${encodeURIComponent(currentUserId)}/playlists`, {
+        method: "POST",
+        body: payload,
+      });
+    }
     if (!created || !created.id) {
       throw new Error("Playlist creation returned no ID.");
     }

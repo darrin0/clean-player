@@ -545,22 +545,16 @@ svg.icon-sm {
 .playlist-secondary-actions {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
 }
 
 .playlist-secondary-actions button {
   width: 100%;
-  padding: 6px 6px;
+  padding: 6px 4px;
   font-size: 0.72rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-@media (max-width: 460px) {
-  .playlist-secondary-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .nav-crumb-bar {
@@ -682,6 +676,22 @@ svg.icon-sm {
 .item-actions button {
   padding: 6px 9px;
   font-size: 0.75rem;
+}
+
+.item-actions button.icon-remove-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.icon-xs {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
 
 .item-title {

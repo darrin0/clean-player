@@ -289,6 +289,10 @@ function refreshLyricStatusBadgeForActiveWindows() {
     setLyricStatusBadge("Official Clean Edit", "armed");
     return;
   }
+  if (typeof isAutoScanBypassingUncalibratedFilter === "function" && isAutoScanBypassingUncalibratedFilter()) {
+    setLyricStatusBadge("Listening (Filter Paused)", "warn");
+    return;
+  }
   if (activeMuteWindows.length > 0) {
     const hasCalibrated = activeMuteWindows.some((w) => w.calibrated);
     const label = hasCalibrated ? "Exact Mute" : "Word Mute";
@@ -756,15 +760,22 @@ async function loadSyncedLyricsForTrack(track) {
       refreshLyricStatusBadgeForActiveWindows();
       const sourceLabel = sharedRecord ? "shared" : (activeRecord.calibrated ? "exact" : "saved");
       setStatus(`Loaded ${activeMuteWindows.length} ${sourceLabel} mute timestamp(s) for "${full.name || "song"}"`);
+      if (!sharedRecord && songKey) {
+        // Backfill older local-only records into the shared D1 database
+        pushSharedMuteRecord(songKey, activeRecord);
+      }
       if (!activeRecord.calibrated) {
         if (typeof configureAutoScanForTrack === "function") {
           configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(activeMuteWindows));
         }
-        findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
-          if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
-            swapCurrentTrackToCleanEdit(full, cleanEdit);
-          }
-        });
+        // Skip Clean Edit auto-swap while Listening is actively capturing uncalibrated timestamps
+        if (!(typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled)) {
+          findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
+            if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
+              swapCurrentTrackToCleanEdit(full, cleanEdit);
+            }
+          });
+        }
       }
       return;
     }
@@ -815,13 +826,16 @@ async function loadSyncedLyricsForTrack(track) {
           configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(extractedWindows));
         }
         refreshLyricStatusBadgeForActiveWindows();
-        setStatus(`Word mute armed (${extractedWindows.length}) — checking for official Clean Edit...`);
-
-        findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
-          if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
-            swapCurrentTrackToCleanEdit(full, cleanEdit);
-          }
-        });
+        if (typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled && !allCalibrated) {
+          setStatus(`Listening for exact swear timestamps on "${full.name || "song"}" (uncalibrated filter paused)`);
+        } else {
+          setStatus(`Word mute armed (${extractedWindows.length}) — checking for official Clean Edit...`);
+          findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
+            if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
+              swapCurrentTrackToCleanEdit(full, cleanEdit);
+            }
+          });
+        }
       } else {
         setLyricStatusBadge("Lyrics: Clean", "armed");
       }
@@ -945,7 +959,13 @@ async function captureCurrentUserVolume() {
 async function evaluateSyncedLyricAutoMute(posMs) {
   if ((!player && !isUsingRemoteSpeaker()) || isMuted || currentRssEpisodeObj) return;
   if (lyricMuteTransitionBusy) return;
-  if (!lyricMuteEnabled || activeMuteWindows.length === 0) {
+
+  // When Listening is active on a song that doesn't yet have exact calibrated timestamps,
+  // disable other mute filtering so Auto-Scan can clearly hear and pinpoint the swear words.
+  const bypassingForScan = typeof isAutoScanBypassingUncalibratedFilter === "function"
+    && isAutoScanBypassingUncalibratedFilter();
+
+  if (!lyricMuteEnabled || activeMuteWindows.length === 0 || bypassingForScan) {
     if (lyricAutoMutedActive) {
       lyricMuteTransitionBusy = true;
       lyricAutoMutedActive = false;

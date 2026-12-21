@@ -1254,6 +1254,7 @@ function renderDetailsFilterControls() {
     ? getAutoScanStateSummary()
     : { active: false, label: "Auto-Scan", detail: "" };
   const canTabAudio = typeof isTabAudioCaptureSupported === "function" && isTabAudioCaptureSupported();
+  const pendingMode = typeof autoScanPendingConfirmMode === "string" ? autoScanPendingConfirmMode : "";
 
   let captureHtml = "";
   if (autoScanEnabled) {
@@ -1264,6 +1265,23 @@ function renderDetailsFilterControls() {
           <button type="button" id="autoscan-stop-btn" class="secondary">Stop</button>
         </div>
         <div class="status" style="margin-top:4px;">${escapeHtml(scanInfo.detail)}</div>
+      `;
+    } else if (pendingMode) {
+      const modeLabel = pendingMode === "tab" ? "Tab Audio" : "Microphone";
+      captureHtml = `
+        <div class="autoscan-warn-box">
+          <div class="autoscan-warn-title">Heads up before starting Listening (${escapeHtml(modeLabel)})</div>
+          <p class="autoscan-warn-text">
+            While Listening is active, automatic lyric muting and Clean Edit switching will be <strong>temporarily turned off</strong> on songs that do not yet have exact timestamps saved, so Clean Play can clearly hear the vocals and pinpoint each swear word. Songs that already have exact timestamps saved will still be muted normally.
+          </p>
+          <p class="autoscan-thanks-text">
+            Thank you for helping build a better shared database to block swear words cleanly for everyone!
+          </p>
+          <div class="autoscan-btn-row">
+            <button type="button" id="autoscan-cancel-confirm-btn" class="secondary">Cancel</button>
+            <button type="button" id="autoscan-confirm-start-btn">Continue &amp; Start Listening</button>
+          </div>
+        </div>
       `;
     } else {
       captureHtml = `
@@ -1294,10 +1312,36 @@ function renderDetailsFilterControls() {
   if (scanBtn) scanBtn.onclick = () => toggleAutoScan();
 
   const tabBtn = document.getElementById("autoscan-tab-btn");
-  if (tabBtn) tabBtn.onclick = () => startAutoScanCapture("tab");
+  if (tabBtn) {
+    tabBtn.onclick = () => {
+      autoScanPendingConfirmMode = "tab";
+      renderDetailsFilterControls();
+    };
+  }
 
   const micBtn = document.getElementById("autoscan-mic-btn");
-  if (micBtn) micBtn.onclick = () => startAutoScanCapture("mic");
+  if (micBtn) {
+    micBtn.onclick = () => {
+      autoScanPendingConfirmMode = "mic";
+      renderDetailsFilterControls();
+    };
+  }
+
+  const cancelConfirmBtn = document.getElementById("autoscan-cancel-confirm-btn");
+  if (cancelConfirmBtn) {
+    cancelConfirmBtn.onclick = () => {
+      autoScanPendingConfirmMode = "";
+      renderDetailsFilterControls();
+    };
+  }
+
+  const confirmStartBtn = document.getElementById("autoscan-confirm-start-btn");
+  if (confirmStartBtn) {
+    confirmStartBtn.onclick = () => {
+      const chosen = autoScanPendingConfirmMode || "mic";
+      startAutoScanCapture(chosen);
+    };
+  }
 
   const stopBtn = document.getElementById("autoscan-stop-btn");
   if (stopBtn) stopBtn.onclick = () => stopAutoScanCapture(false);

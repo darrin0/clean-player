@@ -415,14 +415,20 @@ async function handleScanClip(request, env) {
     audio: audioBase64,
     task: "transcribe",
     language: "en",
-    vad_filter: false,
-    condition_on_previous_text: false,
   };
   if (promptHint) {
     aiInput.initial_prompt = promptHint;
   }
 
-  const aiRes = await env.AI.run("@cf/openai/whisper-large-v3-turbo", aiInput);
+  let aiRes;
+  try {
+    aiRes = await env.AI.run("@cf/openai/whisper-large-v3-turbo", aiInput);
+  } catch (aiErr) {
+    const errMsg = aiErr instanceof Error ? aiErr.message : String(aiErr);
+    console.error(JSON.stringify({ event: "whisper_ai_error", error: errMsg, clipStartMs, clipDurationMs }));
+    return jsonResponse({ ok: false, error: `AI transcription error: ${errMsg.slice(0, 140)}` }, 502);
+  }
+
   const hits = extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs);
 
   console.log(

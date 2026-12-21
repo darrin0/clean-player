@@ -20,6 +20,7 @@ let autoScanProcessorNode = null;
 let autoScanSilentGain = null;
 let autoScanCaptureMode = ""; // "" | "tab" | "mic"
 let autoScanCaptureActive = false;
+let autoScanPendingConfirmMode = ""; // "" | "tab" | "mic" (for warning/thank-you step before enabling)
 let autoScanTickInterval = null;
 let autoScanFrames = []; // [{ trackUri, startPosMs, endPosMs, samples: Int16Array, rms }]
 
@@ -44,6 +45,30 @@ function isTabAudioCaptureSupported() {
   return !isMobile;
 }
 
+function isCurrentTrackCalibratedExact() {
+  if (!currentPlayingTrack || !currentPlayingTrack.uri) return false;
+  const full = trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack;
+  const { record } = typeof getStoredMuteRecordForTrack === "function"
+    ? getStoredMuteRecordForTrack(full)
+    : { record: null };
+  if (record && record.calibrated) return true;
+  if (Array.isArray(activeMuteWindows) && activeMuteWindows.length > 0 && activeMuteWindows.every((w) => w.calibrated)) {
+    return true;
+  }
+  return false;
+}
+
+// While Listening is active, turn off other filtering/muting for songs that don't yet have exact timestamps saved
+function isAutoScanBypassingUncalibratedFilter() {
+  if (!autoScanEnabled || !autoScanCaptureActive) return false;
+  if (!currentPlayingTrack || !currentPlayingTrack.uri) return false;
+  if (isEpisodeUri(currentPlayingTrack.uri) || isRssEpisodeUri(currentPlayingTrack.uri)) return false;
+  if (typeof isOfficialCleanEdit === "function" && isOfficialCleanEdit(trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack)) {
+    return false;
+  }
+  return !isCurrentTrackCalibratedExact();
+}
+
 function getAutoScanStateSummary() {
   if (!autoScanEnabled) {
     return { active: false, label: "Auto-Scan Off", detail: "Turn on Auto-Scan to listen and learn exact swear-word timestamps." };
@@ -53,16 +78,19 @@ function getAutoScanStateSummary() {
       active: false,
       label: "Ready — Connect Audio",
       detail: isTabAudioCaptureSupported()
-        ? "Tap Connect Tab Audio once per session (choose this tab with audio shared) so Clean Play listens automatically across every song."
-        : "Tap Connect Mic once per session so Clean Play can listen and learn exact timestamps for songs played out loud."
+        ? "Connect Tab Audio or Mic once per session so Clean Play can listen and learn exact timestamps across songs."
+        : "Connect Mic once per session so Clean Play can listen and learn exact timestamps for songs played out loud."
     };
   }
   const srcName = autoScanCaptureMode === "tab" ? "Tab Audio" : "Mic";
+  const filterNote = isAutoScanBypassingUncalibratedFilter()
+    ? " Uncalibrated muting is paused on this song so vocals are heard clearly."
+    : " Exact saved timestamps are still muted normally.";
   if (autoScanPlanMode === "full") {
     return {
       active: true,
       label: `Listening (Full Song • ${srcName})`,
-      detail: autoScanStatusMessage || "No lyrics on LRCLIB — scanning the entire song in 12s clips and sharing exact timestamps to all users."
+      detail: autoScanStatusMessage || ("No lyrics on LRCLIB — scanning the entire song in 12s clips." + filterNote)
     };
   }
   if (autoScanPlanMode === "targeted") {
@@ -70,15 +98,15 @@ function getAutoScanStateSummary() {
     return {
       active: true,
       label: `Listening (${srcName})`,
-      detail: autoScanStatusMessage || (remaining > 0
+      detail: autoScanStatusMessage || ((remaining > 0
         ? `Watching ${remaining} flagged lyric clip${remaining === 1 ? "" : "s"} to lock exact millisecond timing.`
-        : "Targeted clips scanned for this song.")
+        : "Targeted clips scanned for this song.") + filterNote)
     };
   }
   return {
     active: true,
     label: `Listening Armed (${srcName})`,
-    detail: autoScanStatusMessage || "Connected for this session — automatically scans any uncalibrated or lyrics-missing song you play."
+    detail: autoScanStatusMessage || ("Connected for this session — automatically scans uncalibrated or lyrics-missing songs." + filterNote)
   };
 }
 
@@ -284,6 +312,7 @@ async function startAutoScanCapture(preferredMode = "auto") {
     }
 
     autoScanCaptureActive = true;
+    autoScanPendingConfirmMode = "";
     autoScanFrames = [];
     if (!autoScanEnabled) {
       autoScanEnabled = true;
@@ -293,13 +322,18 @@ async function startAutoScanCapture(preferredMode = "auto") {
     if (autoScanTickInterval) clearInterval(autoScanTickInterval);
     autoScanTickInterval = setInterval(processAutoScanTick, 900);
 
+    // Immediately unmute if an uncalibrated estimate was currently muting this song
+    if (typeof evaluateSyncedLyricAutoMute === "function") {
+      evaluateSyncedLyricAutoMute(currentPositionMs);
+    }
+
     // If a song is already playing without synced lyrics, adjust full-song scan start to current pos
     if (autoScanPlanMode === "full" && currentPlayingTrack) {
       const curPos = typeof getInterpolatedPlaybackPosMs === "function" ? getInterpolatedPlaybackPosMs() : currentPositionMs;
       autoScanFullNextStartMs = Math.max(0, Math.floor(curPos / 1000) * 1000);
     }
 
-    setStatus(`Auto-Scan listening via ${autoScanCaptureMode === "tab" ? "Tab Audio" : "Mic"} — exact swear timestamps will save & share automatically`);
+    setStatus(`Listening via ${autoScanCaptureMode === "tab" ? "Tab Audio" : "Mic"} — thank you for helping improve Clean Play for everyone!`);
     refreshAutoScanUi();
     return true;
   } catch (err) {
@@ -312,6 +346,7 @@ async function startAutoScanCapture(preferredMode = "auto") {
 function stopAutoScanCapture(silent = false) {
   autoScanCaptureActive = false;
   autoScanCaptureMode = "";
+  autoScanPendingConfirmMode = "";
   autoScanFrames = [];
   if (autoScanTickInterval) {
     clearInterval(autoScanTickInterval);
@@ -403,17 +438,22 @@ function sliceCapturedPcmWindow(trackUri, winStartMs, winEndMs) {
 async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode) {
   if (!track || !slice || slice.silent || !slice.samples || !navigator.onLine) return;
   const trackUri = track.uri;
+  const clipLabel = formatPreciseTimestamp(slice.actualStartMs);
   autoScanInFlightCount += 1;
   autoScanStatusMessage = isFullSongMode
-    ? `Scanning ${formatPreciseTimestamp(slice.actualStartMs)} – ${formatPreciseTimestamp(slice.actualEndMs)}...`
-    : `Analyzing clip at ${formatPreciseTimestamp(slice.actualStartMs)}...`;
+    ? `Scanning ${clipLabel} – ${formatPreciseTimestamp(slice.actualEndMs)}...`
+    : `Analyzing clip at ${clipLabel}...`;
   refreshAutoScanUi();
+
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 20000) : null;
 
   try {
     const audioBase64 = encodeWavBase64FromInt16(slice.samples, AUTOSCAN_TARGET_SR);
     const res = await fetch(SCAN_CLIP_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller ? controller.signal : undefined,
       body: JSON.stringify({
         audioBase64,
         clipStartMs: Math.round(slice.actualStartMs),
@@ -421,9 +461,26 @@ async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode) {
         promptHint: promptHint || "",
       }),
     });
-    if (!res.ok) return;
+
+    if (!res.ok) {
+      let errDetail = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson && errJson.error) errDetail = errJson.error;
+      } catch (e) {}
+      if (trackUri === autoScanTrackUri) {
+        autoScanStatusMessage = `Clip at ${clipLabel} skipped (${errDetail}) — still listening`;
+      }
+      return;
+    }
+
     const data = await res.json();
-    if (!data || !data.ok) return;
+    if (!data || !data.ok) {
+      if (trackUri === autoScanTrackUri) {
+        autoScanStatusMessage = `Clip at ${clipLabel} could not be analyzed (${data?.error || "no response"}) — still listening`;
+      }
+      return;
+    }
 
     if (isFullSongMode && trackUri === autoScanTrackUri) {
       autoScanFullAudibleMs += Math.min(AUTOSCAN_FULL_STRIDE_MS, slice.durationMs);
@@ -448,20 +505,23 @@ async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode) {
       saveWordMuteRecordForTrack(full, merged, true);
       autoScanStatusMessage = `Detected & shared ${hits.length} exact swear timestamp(s) at ${formatPreciseTimestamp(hits[0].startMs)}`;
       setStatus(`Auto-Scan locked exact mute at ${formatPreciseTimestamp(hits[0].startMs)} (shared with all users)`);
-      refreshAutoScanUi();
     } else if (trackUri === autoScanTrackUri) {
       autoScanStatusMessage = isFullSongMode
         ? `Scanned through ${formatPreciseTimestamp(slice.actualEndMs)} — clean so far`
-        : "Clip scanned";
-      refreshAutoScanUi();
+        : `Clip at ${clipLabel} analyzed — no blocked word heard (try louder volume or Tab Audio)`;
     }
-  } catch (e) {
-    // Keep playback uninterrupted if Workers AI is unreachable
+  } catch (err) {
+    if (trackUri === autoScanTrackUri) {
+      const reason = err && err.name === "AbortError" ? "timed out" : "network error";
+      autoScanStatusMessage = `Clip at ${clipLabel} ${reason} — still listening`;
+    }
   } finally {
+    if (timeoutId) clearTimeout(timeoutId);
     autoScanInFlightCount = Math.max(0, autoScanInFlightCount - 1);
     if (isFullSongMode && trackUri === autoScanTrackUri) {
       maybeFinalizeCleanFullSongScan(track);
     }
+    refreshAutoScanUi();
   }
 }
 

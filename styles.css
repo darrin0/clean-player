@@ -865,6 +865,36 @@ svg.icon-sm {
   cursor: pointer;
 }
 
+.autoscan-warn-box {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--accent);
+}
+
+.autoscan-warn-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.autoscan-warn-text {
+  margin: 0 0 6px;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.autoscan-thanks-text {
+  margin: 0 0 8px;
+  font-size: 0.77rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--accent);
+}
+
 /* =========================================================
    Fixed Bottom Player Deck
    Top-to-bottom order:

@@ -2280,71 +2280,434 @@ function preferCleanEditsInList(tracks, deduplicateBySong = false) {
     .map((x) => x.tr);
 }
 
+// --- Smart Genre, Era, Mood & Generic Music Search Engine ---
+const SEARCH_FILLER_WORDS = new Set([
+  "music", "song", "songs", "track", "tracks", "playlist", "playlists",
+  "radio", "station", "mix", "hits", "hit", "best", "top", "good",
+  "great", "clean", "vibes", "vibe", "tunes", "genre", "type", "style", "of"
+]);
+
+const SEARCH_GENRE_PHRASES = [
+  "classic rock", "hard rock", "soft rock", "alt rock", "alternative rock", "indie rock", "punk rock", "prog rock", "southern rock",
+  "indie pop", "synth pop", "synth-pop", "electropop", "k-pop", "kpop", "j-pop", "pop rock", "dance pop",
+  "hip hop", "hip-hop", "boom bap", "r&b", "rnb", "neo soul", "smooth jazz", "big band", "bossa nova",
+  "deep house", "drum and bass", "lo-fi", "lofi", "chillhop", "synthwave", "new wave", "post-punk",
+  "singer-songwriter", "singer songwriter", "piano solo", "heavy metal", "classic country", "red dirt",
+  "rock", "pop", "country", "jazz", "blues", "classical", "rap", "trap", "soul", "funk", "motown",
+  "electronic", "edm", "house", "techno", "trance", "dubstep", "ambient", "chill",
+  "indie", "alternative", "punk", "metal", "metalcore", "grunge", "emo", "britpop", "shoegaze",
+  "folk", "acoustic", "bluegrass", "americana", "celtic",
+  "reggae", "ska", "dancehall", "latin", "reggaeton", "salsa", "bachata", "mariachi", "cumbia",
+  "christian", "worship", "gospel", "ccm", "praise",
+  "soundtrack", "orchestral", "symphony", "opera", "piano", "guitar", "instrumental",
+  "disney", "broadway", "musical", "disco", "swing", "kids", "children", "lullaby", "anime"
+];
+
+const SEARCH_GENRE_SUBEXPANSIONS = {
+  rock: ["classic rock", "alternative rock", "indie rock"],
+  pop: ["dance pop", "synth-pop", "indie pop"],
+  country: ["classic country", "americana", "country"],
+  jazz: ["smooth jazz", "bossa nova", "jazz"],
+  electronic: ["house", "synthwave", "ambient"],
+  edm: ["house", "dance", "electronic"],
+  indie: ["indie rock", "indie pop", "alternative"],
+  alternative: ["alternative rock", "indie rock", "grunge"],
+  christian: ["worship", "ccm", "gospel"],
+  classical: ["orchestral", "piano", "classical"],
+  "hip hop": ["hip-hop", "rap", "r&b"],
+  rap: ["hip-hop", "hip hop", "r&b"],
+  "r&b": ["soul", "neo soul", "funk"],
+  folk: ["acoustic", "americana", "singer-songwriter"],
+  acoustic: ["folk", "singer-songwriter", "acoustic"],
+  latin: ["salsa", "bachata", "latin"],
+  metal: ["hard rock", "metal", "classic rock"],
+  punk: ["punk rock", "pop punk", "alternative rock"],
+  reggae: ["reggae", "ska", "dub"],
+};
+
+const SEARCH_MOOD_MAP = [
+  { terms: ["workout", "gym", "running", "run", "cardio", "exercise", "fitness", "pump up"], queries: ['genre:"dance"', 'genre:"pop"', 'genre:"rock"', 'genre:"electronic"'], artistsQuery: 'genre:"dance"' },
+  { terms: ["chill", "relax", "relaxing", "calm", "peaceful", "mellow", "unwind", "zen"], queries: ['genre:"chill"', 'genre:"acoustic"', 'genre:"ambient"', 'genre:"indie"'], artistsQuery: 'genre:"acoustic"' },
+  { terms: ["study", "focus", "work", "reading", "concentration", "homework", "coding"], queries: ['genre:"ambient"', 'genre:"classical"', 'genre:"piano"', 'genre:"jazz"'], artistsQuery: 'genre:"ambient"' },
+  { terms: ["sleep", "bedtime", "nap", "lullaby", "nighttime"], queries: ['genre:"sleep"', 'genre:"ambient"', 'genre:"piano"', 'genre:"classical"'], artistsQuery: 'genre:"ambient"' },
+  { terms: ["happy", "upbeat", "feel good", "cheerful", "positive", "joyful", "energetic"], queries: ['genre:"pop"', 'genre:"funk"', 'genre:"disco"', 'genre:"soul"'], artistsQuery: 'genre:"pop"' },
+  { terms: ["party", "dance", "club", "celebration"], queries: ['genre:"dance"', 'genre:"disco"', 'genre:"pop"', 'genre:"funk"'], artistsQuery: 'genre:"dance"' },
+  { terms: ["road trip", "roadtrip", "driving", "drive", "car", "highway"], queries: ['genre:"classic rock"', 'genre:"pop"', 'genre:"country"', 'genre:"indie rock"'], artistsQuery: 'genre:"classic rock"' },
+  { terms: ["summer", "beach", "sunshine", "poolside", "tropical"], queries: ['genre:"pop"', 'genre:"reggae"', 'genre:"indie pop"', 'genre:"funk"'], artistsQuery: 'genre:"reggae"' },
+  { terms: ["christmas", "holiday", "xmas", "winter"], queries: ["christmas classics", "holiday hits", "christmas acoustic", "christmas jazz"], artistsQuery: "christmas" },
+  { terms: ["wedding", "romantic", "love", "date night", "slow dance"], queries: ['genre:"soul"', 'genre:"r&b"', 'genre:"acoustic"', "romantic classics"], artistsQuery: 'genre:"soul"' },
+  { terms: ["dinner", "cooking", "coffee", "cafe", "morning", "brunch", "sunday"], queries: ['genre:"jazz"', 'genre:"bossa nova"', 'genre:"acoustic"', 'genre:"soul"'], artistsQuery: 'genre:"jazz"' },
+  { terms: ["oldies", "throwback", "classics", "classic", "retro", "golden"], queries: ['year:1960-1989 genre:"rock"', 'year:1960-1989 genre:"soul"', 'year:1960-1989 genre:"pop"', 'genre:"motown"'], artistsQuery: 'genre:"classic rock"' },
+  { terms: ["sad", "melancholy", "heartbreak", "emotional", "cry"], queries: ['genre:"indie"', 'genre:"acoustic"', 'genre:"singer-songwriter"', 'genre:"soul"'], artistsQuery: 'genre:"singer-songwriter"' },
+  { terms: ["kids", "family", "children", "disney"], queries: ['genre:"children"', "disney soundtrack", "family favorites", 'genre:"pop"'], artistsQuery: "disney" },
+  { terms: ["instrumental", "background", "elevator", "lounge"], queries: ['genre:"ambient"', 'genre:"jazz"', 'genre:"classical"', 'genre:"piano"'], artistsQuery: 'genre:"jazz"' },
+];
+
+let currentSearchState = null;
+
+function analyzeSearchQuery(rawQuery) {
+  const trimmed = String(rawQuery || "").trim();
+  const lower = trimmed.toLowerCase();
+
+  // Detect decade ranges like "80s", "1990s", "2000s", "90's"
+  let yearRange = "";
+  let remainder = lower;
+  const decadeRx = /\b(?:19)?([5-9]0|00|10|20)'?s\b|\b(2000|2010|2020)s\b/i;
+  const decMatch = remainder.match(decadeRx);
+  if (decMatch) {
+    const rawDec = decMatch[0].replace(/[^0-9]/g, "");
+    const startYear = rawDec.length === 2
+      ? (Number(rawDec) >= 50 ? 1900 + Number(rawDec) : 2000 + Number(rawDec))
+      : Number(rawDec);
+    if (startYear >= 1950 && startYear <= 2020) {
+      const endYear = startYear === 2020 ? 2026 : startYear + 9;
+      yearRange = `${startYear}-${endYear}`;
+      remainder = remainder.replace(decMatch[0], " ").replace(/\s+/g, " ").trim();
+    }
+  }
+
+  // Detect longest matching genre phrase
+  let matchedGenre = "";
+  for (const phrase of SEARCH_GENRE_PHRASES) {
+    const esc = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rx = new RegExp(`(?:^|\\s)${esc}(?:$|\\s)`, "i");
+    if (rx.test(remainder)) {
+      matchedGenre = phrase;
+      remainder = remainder.replace(rx, " ").replace(/\s+/g, " ").trim();
+      break;
+    }
+  }
+
+  // Detect mood/activity match
+  let matchedMood = null;
+  for (const entry of SEARCH_MOOD_MAP) {
+    for (const term of entry.terms) {
+      const esc = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const rx = new RegExp(`(?:^|\\s)${esc}(?:$|\\s)`, "i");
+      if (rx.test(remainder) || (!matchedGenre && rx.test(lower))) {
+        matchedMood = entry;
+        remainder = remainder.replace(rx, " ").replace(/\s+/g, " ").trim();
+        break;
+      }
+    }
+    if (matchedMood) break;
+  }
+
+  // Check if leftover words are just generic filler ("music", "songs", "hits", etc.)
+  const leftoverTokens = remainder.split(/\s+/).filter((t) => t && !SEARCH_FILLER_WORDS.has(t));
+  const isPureBroad = Boolean((matchedGenre || yearRange || matchedMood) && leftoverTokens.length === 0);
+
+  return {
+    trimmed,
+    lower,
+    matchedGenre,
+    yearRange,
+    matchedMood,
+    leftoverTokens,
+    isBroad: isPureBroad,
+  };
+}
+
+function getTrackDedupKey(track) {
+  if (!track) return "";
+  if (typeof getWordMuteSongKey === "function") {
+    const k = getWordMuteSongKey(track);
+    if (k) return k;
+  }
+  const title = String(track.name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const artist = String(track.artists?.[0]?.name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return title && artist ? `${title}::${artist}` : (track.uri || "");
+}
+
+// Interleave tracks across different artists so search results feel rich and varied
+function interleaveTracksByArtist(tracks) {
+  const buckets = new Map();
+  for (const tr of tracks || []) {
+    if (!tr || !tr.uri) continue;
+    const artistKey = ((tr.artists && tr.artists[0] && tr.artists[0].name) || "unknown").toLowerCase().trim();
+    if (!buckets.has(artistKey)) buckets.set(artistKey, []);
+    buckets.get(artistKey).push(tr);
+  }
+  const queues = Array.from(buckets.values());
+  const out = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const q of queues) {
+      if (q.length > 0) {
+        out.push(q.shift());
+        added = true;
+      }
+    }
+  }
+  return out;
+}
+
+async function fetchSearchPageTracks(queryStr, offset = 0) {
+  try {
+    const data = await spotifyFetch(
+      `/search?q=${encodeURIComponent(queryStr)}&type=track&limit=10&offset=${Math.max(0, offset)}`
+    );
+    return (data && data.tracks && data.tracks.items) || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+async function fetchArtistBackedTracksForSearch(artistQuery, yearRange = "", artistOffset = 0, maxArtists = 4) {
+  try {
+    const fullQ = yearRange ? `${artistQuery} year:${yearRange}` : artistQuery;
+    const data = await spotifyFetch(
+      `/search?q=${encodeURIComponent(fullQ)}&type=artist&limit=10&offset=${Math.max(0, artistOffset)}`
+    );
+    const artists = ((data && data.artists && data.artists.items) || [])
+      .filter((a) => a && a.name && !containsBlockedWord(a.name))
+      .slice(0, maxArtists);
+    if (!artists.length) return [];
+
+    const perArtistLists = await Promise.all(
+      artists.map((a) => {
+        const q = yearRange ? `artist:"${a.name}" year:${yearRange}` : `artist:"${a.name}"`;
+        return fetchSearchPageTracks(q, 0);
+      })
+    );
+    return perArtistLists.flat();
+  } catch (e) {
+    return [];
+  }
+}
+
+function buildSearchWaveRequests(analysis, wave) {
+  const baseOffset = wave * 10;
+  const yr = analysis.yearRange ? ` year:${analysis.yearRange}` : "";
+  const reqs = [];
+
+  if (analysis.isBroad) {
+    if (analysis.matchedGenre) {
+      const g = analysis.matchedGenre;
+      const gTag = g.includes(" ") ? `genre:"${g}"` : `genre:${g}`;
+      reqs.push(fetchSearchPageTracks(`${gTag}${yr}`, baseOffset));
+      reqs.push(fetchSearchPageTracks(`${gTag}${yr}`, baseOffset + 10));
+
+      const subs = SEARCH_GENRE_SUBEXPANSIONS[g] || [];
+      if (subs.length > 0) {
+        const sub = subs[wave % subs.length];
+        const subTag = sub.includes(" ") ? `genre:"${sub}"` : `genre:${sub}`;
+        reqs.push(fetchSearchPageTracks(`${subTag}${yr}`, Math.floor(wave / subs.length) * 10));
+      } else {
+        reqs.push(fetchSearchPageTracks(`${gTag}${yr}`, baseOffset + 20));
+      }
+
+      // Discover real artists in this genre so results aren't limited to songs with the genre word in the title
+      reqs.push(fetchArtistBackedTracksForSearch(gTag, analysis.yearRange, wave * 4, 4));
+    } else if (analysis.matchedMood) {
+      const qs = analysis.matchedMood.queries || [];
+      qs.forEach((qItem) => {
+        reqs.push(fetchSearchPageTracks(`${qItem}${yr}`, baseOffset));
+      });
+      if (analysis.matchedMood.artistsQuery) {
+        reqs.push(fetchArtistBackedTracksForSearch(analysis.matchedMood.artistsQuery, analysis.yearRange, wave * 4, 4));
+      }
+    } else if (analysis.yearRange) {
+      // Pure era/decade query like "80s" or "90s music"
+      const eraGenres = ['genre:"pop"', 'genre:"rock"', 'genre:"soul"', 'genre:"country"', 'genre:"dance"'];
+      reqs.push(fetchSearchPageTracks(`year:${analysis.yearRange}`, baseOffset));
+      reqs.push(fetchSearchPageTracks(`year:${analysis.yearRange}`, baseOffset + 10));
+      reqs.push(fetchSearchPageTracks(`${eraGenres[wave % eraGenres.length]} year:${analysis.yearRange}`, Math.floor(wave / eraGenres.length) * 10));
+      reqs.push(fetchSearchPageTracks(`${eraGenres[(wave + 1) % eraGenres.length]} year:${analysis.yearRange}`, Math.floor(wave / eraGenres.length) * 10));
+    }
+  } else {
+    // Specific song or artist search: fetch 2 pages (up to 20 tracks) + artist matches on wave 0
+    reqs.push(fetchSearchPageTracks(analysis.trimmed, baseOffset * 2));
+    reqs.push(fetchSearchPageTracks(analysis.trimmed, baseOffset * 2 + 10));
+    if (wave === 0 && analysis.trimmed.split(/\s+/).length <= 4) {
+      reqs.push(fetchSearchPageTracks(`artist:"${analysis.trimmed}"`, 0));
+    }
+  }
+
+  return reqs;
+}
+
+function renderSearchResultsList() {
+  const resultsEl = document.getElementById("search-results");
+  if (!currentSearchState) return;
+
+  const { analysis, tracks, hiddenCount, isLoadingMore, canLoadMore } = currentSearchState;
+  resultsEl.innerHTML = "";
+
+  if (tracks.length === 0) {
+    const extra = hiddenCount > 0 ? ` (${hiddenCount} explicit/filtered track${hiddenCount === 1 ? "" : "s"} hidden)` : "";
+    resultsEl.innerHTML = `<div class="status">No clean songs found for "${escapeHtml(analysis.trimmed)}"${extra}.</div>`;
+    return;
+  }
+
+  const headerBar = document.createElement("div");
+  headerBar.className = "action-row";
+  headerBar.style.marginBottom = "8px";
+
+  const playAllBtn = document.createElement("button");
+  playAllBtn.textContent = `Play All (${tracks.length})`;
+  playAllBtn.onclick = () => playTrackList(tracks, 0, { sourceType: "search" });
+  headerBar.appendChild(playAllBtn);
+  resultsEl.appendChild(headerBar);
+
+  const noteDiv = document.createElement("div");
+  noteDiv.className = "status";
+  noteDiv.style.marginBottom = "8px";
+  const modeLabel = analysis.isBroad ? "genre / mood discovery" : "matching tracks";
+  const hiddenNote = hiddenCount > 0 ? ` • ${hiddenCount} explicit/filtered hidden` : "";
+  noteDiv.textContent = `Showing ${tracks.length} clean songs (${modeLabel}${hiddenNote})`;
+  resultsEl.appendChild(noteDiv);
+
+  tracks.forEach((track, idx) => {
+    const artists = (track.artists || []).map((a) => a.name).join(", ");
+    const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
+    const editBadge = isOfficialCleanEdit(track) ? " • Clean Edit" : "";
+    const div = document.createElement("div");
+    div.className = "list-item";
+    div.innerHTML = `
+      <div class="item-main">
+        <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
+        <div class="item-sub">${escapeHtml(artists + editBadge)}</div>
+      </div>
+      <div class="item-actions">
+        <button class="secondary radio-btn">Radio</button>
+        <button class="secondary add-btn">+ Add</button>
+        <button class="secondary play-btn">Play</button>
+      </div>
+    `;
+    const playFromHere = () => {
+      if (analysis.isBroad && tracks.length >= 3) {
+        playTrackList(tracks, idx, { sourceType: "search" });
+      } else {
+        playSearchedSongAsStation(track);
+      }
+    };
+    div.querySelector(".item-main").onclick = playFromHere;
+    div.querySelector(".play-btn").onclick = playFromHere;
+    div.querySelector(".radio-btn").onclick = (e) => {
+      e.stopPropagation();
+      openRadioFromSong(track, primaryArtist);
+    };
+    div.querySelector(".add-btn").onclick = (e) => {
+      e.stopPropagation();
+      openAddToPlaylistModal(track);
+    };
+    resultsEl.appendChild(div);
+  });
+
+  if (canLoadMore) {
+    const moreWrap = document.createElement("div");
+    moreWrap.style.marginTop = "10px";
+    const moreBtn = document.createElement("button");
+    moreBtn.className = "secondary";
+    moreBtn.style.width = "100%";
+    moreBtn.disabled = Boolean(isLoadingMore);
+    moreBtn.textContent = isLoadingMore ? "Loading more songs..." : "Load More Results";
+    moreBtn.onclick = () => loadMoreSearchResults();
+    moreWrap.appendChild(moreBtn);
+    resultsEl.appendChild(moreWrap);
+  }
+}
+
+async function loadMoreSearchResults() {
+  if (!currentSearchState || currentSearchState.isLoadingMore) return;
+  currentSearchState.isLoadingMore = true;
+  renderSearchResultsList();
+
+  try {
+    const nextWave = currentSearchState.wave + 1;
+    const rawLists = await Promise.all(buildSearchWaveRequests(currentSearchState.analysis, nextWave));
+    const rawFlat = rawLists.flat().filter((t) => t && t.uri);
+    const cleanRaw = rawFlat.filter(isCleanTrack);
+    currentSearchState.hiddenCount += (rawFlat.length - cleanRaw.length);
+
+    const existingUris = new Set(currentSearchState.tracks.map((t) => t.uri));
+    const existingKeys = new Set(currentSearchState.tracks.map((t) => getTrackDedupKey(t)));
+
+    let fresh = preferCleanEditsInList(cleanRaw, false).filter((t) => {
+      const k = getTrackDedupKey(t);
+      if (existingUris.has(t.uri) || existingKeys.has(k)) return false;
+      existingUris.add(t.uri);
+      existingKeys.add(k);
+      return true;
+    });
+
+    if (currentSearchState.analysis.isBroad) {
+      fresh = interleaveTracksByArtist(fresh);
+    }
+
+    indexTracks(fresh);
+    currentSearchState.tracks.push(...fresh);
+    currentSearchState.wave = nextWave;
+    currentSearchState.canLoadMore = fresh.length > 0 && nextWave < 6;
+  } catch (err) {
+    showError("Could not load more results: " + err.message);
+  } finally {
+    if (currentSearchState) {
+      currentSearchState.isLoadingMore = false;
+      renderSearchResultsList();
+    }
+  }
+}
+
 async function searchSongs(query) {
   clearError();
   const trimmed = query.trim();
   const resultsEl = document.getElementById("search-results");
   if (!trimmed) {
+    currentSearchState = null;
     saveNavState({ tab: "search", searchQuery: "" });
-    resultsEl.innerHTML = "<div class='status'>Type a song title or artist name above.</div>";
+    resultsEl.innerHTML = "<div class='status'>Type a song title, artist, genre, or mood above.</div>";
     return;
   }
 
   saveNavState({ tab: "search", searchQuery: trimmed });
+  const analysis = analyzeSearchQuery(trimmed);
 
-  resultsEl.innerHTML = "<div class='status'>Searching Spotify...</div>";
+  resultsEl.innerHTML = analysis.isBroad
+    ? `<div class='status'>Discovering clean ${escapeHtml(trimmed)} songs...</div>`
+    : "<div class='status'>Searching Spotify...</div>";
+
   try {
-    const q = encodeURIComponent(trimmed);
-    const data = await spotifyFetch(`/search?q=${q}&type=track`);
-    const rawTracks = (data && data.tracks && data.tracks.items) || [];
-    const cleanTracks = preferCleanEditsInList(rawTracks.filter(isCleanTrack), false);
-    const hiddenCount = rawTracks.length - cleanTracks.length;
+    const rawLists = await Promise.all(buildSearchWaveRequests(analysis, 0));
+    const rawTracks = rawLists.flat().filter((t) => t && t.uri);
+    const cleanOnly = rawTracks.filter(isCleanTrack);
+    const hiddenCount = rawTracks.length - cleanOnly.length;
+
+    let cleanTracks = preferCleanEditsInList(cleanOnly, false);
+    if (analysis.isBroad) {
+      cleanTracks = interleaveTracksByArtist(cleanTracks);
+    }
+
+    // Fallback to raw text search if a strict genre/year filter returned very few tracks
+    if (analysis.isBroad && cleanTracks.length < 10) {
+      const fallbackRaw = [
+        ...(await fetchSearchPageTracks(trimmed, 0)),
+        ...(await fetchSearchPageTracks(trimmed, 10)),
+      ].filter((t) => t && t.uri);
+      const existingKeys = new Set(cleanTracks.map((t) => getTrackDedupKey(t)));
+      const extraClean = preferCleanEditsInList(fallbackRaw.filter(isCleanTrack), false).filter((t) => {
+        const k = getTrackDedupKey(t);
+        if (existingKeys.has(k)) return false;
+        existingKeys.add(k);
+        return true;
+      });
+      cleanTracks.push(...extraClean);
+    }
+
     indexTracks(cleanTracks);
-    resultsEl.innerHTML = "";
-
-    if (cleanTracks.length === 0) {
-      const extra = hiddenCount > 0 ? ` (${hiddenCount} explicit/filtered track${hiddenCount === 1 ? "" : "s"} hidden)` : "";
-      resultsEl.innerHTML = `<div class="status">No clean songs found for "${escapeHtml(trimmed)}"${extra}.</div>`;
-      return;
-    }
-
-    if (hiddenCount > 0) {
-      const noteDiv = document.createElement("div");
-      noteDiv.className = "status";
-      noteDiv.textContent = `Showing ${cleanTracks.length} clean tracks (${hiddenCount} explicit/filtered hidden)`;
-      resultsEl.appendChild(noteDiv);
-    }
-
-    cleanTracks.forEach((track) => {
-      const artists = (track.artists || []).map((a) => a.name).join(", ");
-      const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
-      const editBadge = isOfficialCleanEdit(track) ? " • Clean Edit" : "";
-      const div = document.createElement("div");
-      div.className = "list-item";
-      div.innerHTML = `
-        <div class="item-main">
-          <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
-          <div class="item-sub">${escapeHtml(artists + editBadge)}</div>
-        </div>
-        <div class="item-actions">
-          <button class="secondary radio-btn">Radio</button>
-          <button class="secondary add-btn">+ Add</button>
-          <button class="secondary play-btn">Play</button>
-        </div>
-      `;
-      div.querySelector(".item-main").onclick = () => playSearchedSongAsStation(track);
-      div.querySelector(".play-btn").onclick = () => playSearchedSongAsStation(track);
-      div.querySelector(".radio-btn").onclick = (e) => {
-        e.stopPropagation();
-        openRadioFromSong(track, primaryArtist);
-      };
-      div.querySelector(".add-btn").onclick = (e) => {
-        e.stopPropagation();
-        openAddToPlaylistModal(track);
-      };
-      resultsEl.appendChild(div);
-    });
+    currentSearchState = {
+      analysis,
+      tracks: cleanTracks,
+      hiddenCount,
+      wave: 0,
+      isLoadingMore: false,
+      canLoadMore: cleanTracks.length >= 6,
+    };
+    renderSearchResultsList();
   } catch (err) {
+    currentSearchState = null;
     resultsEl.innerHTML = "";
     showError("Search failed: " + err.message);
   }
@@ -2359,8 +2722,10 @@ function openRadioFromSong(track, primaryArtist) {
   curateRadioStation(query, `${track.name} Radio`, safeSeed);
 }
 
-async function fetchCleanTracksForQuery(queryStr) {
-  const data = await spotifyFetch(`/search?q=${encodeURIComponent(queryStr)}&type=track`);
+async function fetchCleanTracksForQuery(queryStr, offset = 0) {
+  const data = await spotifyFetch(
+    `/search?q=${encodeURIComponent(queryStr)}&type=track&limit=10&offset=${Math.max(0, offset)}`
+  );
   const raw = (data && data.tracks && data.tracks.items) || [];
   return {
     clean: raw.filter(isCleanTrack),

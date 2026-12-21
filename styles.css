@@ -988,6 +988,7 @@ svg.icon-sm {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  width: 100%;
   margin-top: 10px;
   padding-top: 12px;
   border-top: 1px solid var(--row-divider);
@@ -998,7 +999,7 @@ svg.icon-sm {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
 }
 
 .transport-right {
@@ -1006,9 +1007,12 @@ svg.icon-sm {
   display: flex;
   justify-content: flex-end;
   align-items: center;
+  justify-self: end;
+  align-self: center;
 }
 
-.transport-row button.transport-nav {
+.transport-row button.transport-nav,
+.transport-row button.transport-mute {
   width: 50px;
   height: 50px;
   min-width: 50px;
@@ -1019,7 +1023,14 @@ svg.icon-sm {
   color: var(--text);
 }
 
-.transport-row button.transport-nav svg.icon {
+.transport-row button.transport-mute.active-toggle {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.transport-row button.transport-nav svg.icon,
+.transport-row button.transport-mute svg.icon {
   width: 24px;
   height: 24px;
 }
@@ -1037,19 +1048,6 @@ svg.icon-sm {
   height: 28px;
 }
 
-.transport-row button.transport-mute {
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  padding: 0;
-  border-radius: 50%;
-}
-
-.transport-row button.transport-mute svg.icon {
-  width: 18px;
-  height: 18px;
-}
-
 @media (max-width: 390px) {
   h1 {
     font-size: 0.92rem;
@@ -1062,5 +1060,8 @@ svg.icon-sm {
   .nav-tabs button {
     font-size: 0.72rem;
     padding: 7px 2px;
+  }
+  .transport-center {
+    gap: 12px;
   }
 }

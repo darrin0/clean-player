@@ -326,19 +326,23 @@
         <button id="lyric-mute-btn" class="active-toggle">Lyric Mute: On</button>
         <button id="auto-extend-btn" class="active-toggle">Auto-Mix: On</button>
         <button id="speed-btn" class="secondary" style="display:none;">Speed: 1.0x</button>
-        <button id="mute-btn" class="secondary" aria-label="Mute"></button>
       </div>
 
       <div class="transport-row">
-        <button id="prev-btn" class="secondary transport-nav" aria-label="Previous track">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M6 5h2.5v14H6V5zm3.5 7 9.5 7V5l-9.5 7z"/></svg>
-        </button>
-        <button id="play-pause-btn" class="play-pause-hero" aria-label="Play">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
-        </button>
-        <button id="next-btn" class="secondary transport-nav" aria-label="Next track">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5V5zM5 19l9.5-7L5 5v14z"/></svg>
-        </button>
+        <div class="transport-center">
+          <button id="prev-btn" class="secondary transport-nav" aria-label="Previous track">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M6 5h2.5v14H6V5zm3.5 7 9.5 7V5l-9.5 7z"/></svg>
+          </button>
+          <button id="play-pause-btn" class="play-pause-hero" aria-label="Play">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
+          </button>
+          <button id="next-btn" class="secondary transport-nav" aria-label="Next track">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5V5zM5 19l9.5-7L5 5v14z"/></svg>
+          </button>
+        </div>
+        <div class="transport-right">
+          <button id="mute-btn" class="secondary transport-mute" aria-label="Mute"></button>
+        </div>
       </div>
     </div>
   </div>

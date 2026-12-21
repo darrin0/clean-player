@@ -970,7 +970,7 @@ function updateMuteButton() {
   const btn = document.getElementById("mute-btn");
   if (!btn) return;
   btn.setAttribute("aria-label", isMuted ? "Unmute" : "Mute");
-  btn.className = isMuted ? "active-toggle" : "secondary";
+  btn.className = isMuted ? "active-toggle transport-mute" : "secondary transport-mute";
   if (isMuted) {
     btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><path d="M16.5 12 20 8.5 18.6 7.1 15.1 10.6 11.6 7.1 10.2 8.5 13.7 12l-3.5 3.5 1.4 1.4 3.5-3.5 3.5 3.5 1.4-1.4L16.5 12zM4 9v6h4l5 5V4L8 9H4z"/></svg>`;
   } else {

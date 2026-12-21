@@ -279,6 +279,13 @@
       padding: 7px 11px;
       font-size: 0.8rem;
     }
+    button.star-btn {
+      min-width: 34px;
+      height: 30px;
+      padding: 4px 8px;
+      font-size: 0.95rem;
+      line-height: 1;
+    }
     button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; transform: none; }
     svg.icon {
       width: 16px;
@@ -363,6 +370,20 @@
       min-width: 90px;
       padding: 8px 10px;
       font-size: 0.8rem;
+    }
+    .nav-crumb-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .nav-crumb-controls {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      flex-wrap: wrap;
     }
     .search-bar {
       display: flex;
@@ -775,11 +796,12 @@
           />
           <button type="submit" class="secondary">+ Feed</button>
         </form>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
-          <h2 id="rss-section-title" style="font-size:1.02rem;">Saved Clean RSS Feeds</h2>
-          <div style="display:flex; gap:5px; flex-wrap:wrap;">
-            <button id="rss-saved-btn" class="secondary">Saved Feeds</button>
-            <button id="rss-back-btn" class="secondary" style="display:none;">Back to Shows</button>
+        <div class="nav-crumb-bar">
+          <h2 id="rss-section-title" style="font-size:1.02rem;">Favorite RSS Feeds</h2>
+          <div class="nav-crumb-controls">
+            <button id="rss-back-btn" class="secondary" style="display:none;">← Out</button>
+            <button id="rss-open-btn" class="secondary" style="display:none;">In →</button>
+            <button id="rss-star-btn" class="secondary star-btn" aria-label="Favorite RSS feed" title="Favorite RSS feed">☆</button>
           </div>
         </div>
         <div id="rss-podcast-results"></div>
@@ -796,11 +818,12 @@
           />
           <button type="submit">Search</button>
         </form>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+        <div class="nav-crumb-bar">
           <h2 id="podcast-section-title" style="font-size:1.05rem;">Saved Podcasts</h2>
-          <div style="display:flex; gap:5px; flex-wrap:wrap;">
-            <button id="podcast-saved-btn" class="secondary">Saved Shows</button>
-            <button id="podcast-back-btn" class="secondary" style="display:none;">Back to Shows</button>
+          <div class="nav-crumb-controls">
+            <button id="podcast-back-btn" class="secondary" style="display:none;">← Out</button>
+            <button id="podcast-open-btn" class="secondary" style="display:none;">In →</button>
+            <button id="podcast-saved-btn" class="secondary star-btn" aria-label="Saved podcasts" title="Saved podcasts">★</button>
           </div>
         </div>
         <div id="podcast-results"></div>
@@ -1049,10 +1072,14 @@
     let currentPodcastShows = [];
     let currentPodcastEpisodes = [];
     let currentPodcastShowName = "";
+    let selectedSpotifyShow = null;
+    let podcastViewLevel = "shows"; // "shows" | "episodes"
     let rssSubMode = "rss";
     let savedRssFeeds = loadSavedRssFeedsFromStorage();
     let currentRssShows = [];
     let currentRssEpisodes = [];
+    let selectedRssFeed = null;
+    let rssViewLevel = "feeds"; // "feeds" | "episodes"
     let rssAudio = null;
     let currentRssEpisodeObj = null;
     let podcastPlaybackRate = loadPodcastSpeedFromStorage();
@@ -1091,6 +1118,46 @@
 
     function isRssEpisodeUri(uri) {
       return typeof uri === "string" && uri.startsWith("rss:episode:");
+    }
+
+    function isRssFeedFavorited(feedUrl) {
+      if (!feedUrl) return false;
+      return savedRssFeeds.some((f) => f.feedUrl === feedUrl);
+    }
+
+    function updateRssStarButton() {
+      const btn = document.getElementById("rss-star-btn");
+      if (!btn) return;
+      const target = selectedRssFeed || currentRssShows[0] || null;
+      const fav = target ? isRssFeedFavorited(target.feedUrl) : (rssViewLevel === "feeds" && savedRssFeeds.length > 0);
+      btn.textContent = fav ? "★" : "☆";
+      btn.className = fav ? "active-toggle star-btn" : "secondary star-btn";
+      btn.title = fav ? "Favorited RSS feed (tap to view/toggle)" : "Favorite RSS feed";
+    }
+
+    function syncRssNavButtons() {
+      const backBtn = document.getElementById("rss-back-btn");
+      const openBtn = document.getElementById("rss-open-btn");
+      if (rssViewLevel === "episodes") {
+        backBtn.style.display = "inline-block";
+        openBtn.style.display = "none";
+      } else {
+        backBtn.style.display = "none";
+        openBtn.style.display = selectedRssFeed ? "inline-block" : "none";
+      }
+      updateRssStarButton();
+    }
+
+    function syncSpotifyPodcastNavButtons() {
+      const backBtn = document.getElementById("podcast-back-btn");
+      const openBtn = document.getElementById("podcast-open-btn");
+      if (podcastViewLevel === "episodes") {
+        backBtn.style.display = "inline-block";
+        openBtn.style.display = "none";
+      } else {
+        backBtn.style.display = "none";
+        openBtn.style.display = selectedSpotifyShow ? "inline-block" : "none";
+      }
     }
 
     function loadPodcastSpeedFromStorage() {
@@ -1231,7 +1298,7 @@
       }
 
       throw new Error(
-        "Could not fetch RSS feed via Cloudflare Worker (clean-play-rss.tvstandselect.workers.dev) or fallbacks. Check NextDNS/Family Link logs."
+        "Could not fetch RSS feed via Cloudflare Worker (clean-play-rss.tvstandselect.workers.dev) or fallbacks. Make sure you entered an XML RSS feed URL, not an open.spotify.com link."
       );
     }
 
@@ -1492,6 +1559,27 @@
         ...savedRssFeeds.filter((f) => f.feedUrl !== entry.feedUrl),
       ].slice(0, 40);
       saveRssFeedsToStorage(savedRssFeeds);
+      updateRssStarButton();
+    }
+
+    function toggleFavoriteRssFeed(showObj) {
+      const target = showObj || selectedRssFeed || currentRssShows[0] || null;
+      if (!target || !target.feedUrl) {
+        loadSavedRssFeedsView();
+        return;
+      }
+      if (isRssFeedFavorited(target.feedUrl)) {
+        savedRssFeeds = savedRssFeeds.filter((f) => f.feedUrl !== target.feedUrl);
+        saveRssFeedsToStorage(savedRssFeeds);
+        setStatus(`Removed "${target.name}" from favorites`);
+      } else {
+        saveRssFeedToCache(target);
+        setStatus(`Favorited "${target.name}"`);
+      }
+      updateRssStarButton();
+      if (rssViewLevel === "feeds") {
+        renderRssShowsList(currentRssShows, document.getElementById("rss-podcast-results"));
+      }
     }
 
     function renderRssShowsList(shows, container) {
@@ -1501,6 +1589,7 @@
         return;
       }
       shows.forEach((show) => {
+        const isFav = isRssFeedFavorited(show.feedUrl);
         const div = document.createElement("div");
         div.className = "list-item";
         div.innerHTML = `
@@ -1509,20 +1598,36 @@
             <div class="item-sub">${escapeHtml(show.publisher || "RSS Feed")}</div>
           </div>
           <div class="item-actions">
-            <button class="secondary open-rss-btn">Episodes</button>
+            <button class="${isFav ? "active-toggle" : "secondary"} star-row-btn" aria-label="Favorite feed">${isFav ? "★" : "☆"}</button>
+            <button class="secondary open-rss-btn">In →</button>
           </div>
         `;
-        div.querySelector(".item-main").onclick = () => openRssFeedEpisodes(show.feedUrl, show.name, show.publisher);
-        div.querySelector(".open-rss-btn").onclick = () => openRssFeedEpisodes(show.feedUrl, show.name, show.publisher);
+        div.querySelector(".item-main").onclick = () => {
+          selectedRssFeed = show;
+          openRssFeedEpisodes(show.feedUrl, show.name, show.publisher);
+        };
+        div.querySelector(".star-row-btn").onclick = (e) => {
+          e.stopPropagation();
+          selectedRssFeed = show;
+          toggleFavoriteRssFeed(show);
+        };
+        div.querySelector(".open-rss-btn").onclick = () => {
+          selectedRssFeed = show;
+          openRssFeedEpisodes(show.feedUrl, show.name, show.publisher);
+        };
         container.appendChild(div);
       });
     }
 
     function loadSavedRssFeedsView() {
       clearError();
-      document.getElementById("rss-section-title").textContent = "Saved Clean RSS Feeds";
-      document.getElementById("rss-back-btn").style.display = "none";
+      rssViewLevel = "feeds";
+      document.getElementById("rss-section-title").textContent = "Favorite RSS Feeds";
       currentRssShows = savedRssFeeds.slice();
+      if (!selectedRssFeed && currentRssShows.length > 0) {
+        selectedRssFeed = currentRssShows[0];
+      }
+      syncRssNavButtons();
       renderRssShowsList(currentRssShows, document.getElementById("rss-podcast-results"));
     }
 
@@ -1535,8 +1640,8 @@
         return;
       }
 
+      rssViewLevel = "feeds";
       document.getElementById("rss-section-title").textContent = `Clean RSS: "${trimmed}"`;
-      document.getElementById("rss-back-btn").style.display = "inline-block";
       container.innerHTML = "<div class='status'>Searching clean podcasts...</div>";
 
       try {
@@ -1573,6 +1678,8 @@
         });
 
         currentRssShows = cleanShows;
+        selectedRssFeed = cleanShows[0] || null;
+        syncRssNavButtons();
         renderRssShowsList(cleanShows, container);
         if (filteredOut > 0) {
           const note = document.createElement("div");
@@ -1589,15 +1696,24 @@
 
     async function openRssFeedEpisodes(feedUrl, fallbackName = "RSS Podcast", fallbackPublisher = "RSS Feed") {
       clearError();
+      rssViewLevel = "episodes";
+      selectedRssFeed = {
+        id: feedUrl,
+        name: fallbackName,
+        publisher: fallbackPublisher,
+        feedUrl,
+        explicit: false,
+      };
       document.getElementById("rss-section-title").textContent = fallbackName;
-      document.getElementById("rss-back-btn").style.display = "inline-block";
+      syncRssNavButtons();
       const container = document.getElementById("rss-podcast-results");
       container.innerHTML = "<div class='status'>Loading clean RSS episodes...</div>";
 
       try {
         const xmlText = await fetchTextWithCorsFallback(feedUrl);
         const parsed = parseRssFeedXml(xmlText, feedUrl);
-        saveRssFeedToCache(parsed.show);
+        selectedRssFeed = parsed.show;
+        updateRssStarButton();
 
         currentRssEpisodes = parsed.episodes;
         indexTracks(parsed.episodes);
@@ -1655,11 +1771,19 @@
         rssSubMode === "spotify" ? "block" : "none";
 
       if (rssSubMode === "rss") {
-        if (!currentRssShows.length && !currentRssEpisodes.length) {
+        if (rssViewLevel === "episodes" && selectedRssFeed) {
+          syncRssNavButtons();
+        } else if (!currentRssShows.length && !currentRssEpisodes.length) {
           loadSavedRssFeedsView();
+        } else {
+          syncRssNavButtons();
         }
+      } else if (podcastViewLevel === "episodes" && selectedSpotifyShow) {
+        syncSpotifyPodcastNavButtons();
       } else if (!currentPodcastShows.length && !currentPodcastEpisodes.length) {
         loadSavedPodcasts();
+      } else {
+        syncSpotifyPodcastNavButtons();
       }
     }
 
@@ -2324,19 +2448,25 @@
             <div class="item-sub">${escapeHtml(publisher + total)}</div>
           </div>
           <div class="item-actions">
-            <button class="secondary open-show-btn">Episodes</button>
+            <button class="secondary open-show-btn">In →</button>
           </div>
         `;
-        div.querySelector(".item-main").onclick = () => loadShowEpisodes(show.id, show.name, show.publisher || "");
-        div.querySelector(".open-show-btn").onclick = () => loadShowEpisodes(show.id, show.name, show.publisher || "");
+        div.querySelector(".item-main").onclick = () => {
+          selectedSpotifyShow = show;
+          loadShowEpisodes(show.id, show.name, show.publisher || "");
+        };
+        div.querySelector(".open-show-btn").onclick = () => {
+          selectedSpotifyShow = show;
+          loadShowEpisodes(show.id, show.name, show.publisher || "");
+        };
         container.appendChild(div);
       });
     }
 
     async function loadSavedPodcasts() {
       clearError();
+      podcastViewLevel = "shows";
       document.getElementById("podcast-section-title").textContent = "Saved Podcasts";
-      document.getElementById("podcast-back-btn").style.display = "none";
       const container = document.getElementById("podcast-results");
       container.innerHTML = "<div class='status'>Loading saved podcasts...</div>";
 
@@ -2350,9 +2480,14 @@
             title: show.name,
             author: show.publisher,
           }));
+        if (!selectedSpotifyShow && currentPodcastShows.length > 0) {
+          selectedSpotifyShow = currentPodcastShows[0];
+        }
+        syncSpotifyPodcastNavButtons();
         renderPodcastShows(currentPodcastShows, container);
       } catch (err) {
         container.innerHTML = "";
+        syncSpotifyPodcastNavButtons();
         showError("Could not load saved podcasts (tap Log Out & sign back in once for library permission): " + err.message);
       }
     }
@@ -2366,8 +2501,8 @@
         return;
       }
 
+      podcastViewLevel = "shows";
       document.getElementById("podcast-section-title").textContent = `Search: "${trimmed}"`;
-      document.getElementById("podcast-back-btn").style.display = "inline-block";
       container.innerHTML = "<div class='status'>Searching podcasts...</div>";
 
       try {
@@ -2380,6 +2515,8 @@
         }));
         const hiddenCount = rawShows.length - cleanShows.length;
         currentPodcastShows = cleanShows;
+        selectedSpotifyShow = cleanShows[0] || null;
+        syncSpotifyPodcastNavButtons();
         renderPodcastShows(cleanShows, container);
         if (hiddenCount > 0) {
           const note = document.createElement("div");
@@ -2396,9 +2533,11 @@
 
     async function loadShowEpisodes(showId, showName, publisherName) {
       clearError();
+      podcastViewLevel = "episodes";
+      selectedSpotifyShow = { id: showId, name: showName || "Podcast", publisher: publisherName || "" };
       currentPodcastShowName = showName || "Podcast";
       document.getElementById("podcast-section-title").textContent = currentPodcastShowName;
-      document.getElementById("podcast-back-btn").style.display = "inline-block";
+      syncSpotifyPodcastNavButtons();
       const container = document.getElementById("podcast-results");
       container.innerHTML = "<div class='status'>Loading episodes...</div>";
 
@@ -3927,6 +4066,8 @@
     updateMuteButton();
     setPlayPauseButtonState(true);
     updateSpeedButton();
+    syncRssNavButtons();
+    syncSpotifyPodcastNavButtons();
     registerPwaServiceWorker();
     updateNetworkBanner();
 
@@ -3982,16 +4123,33 @@
         openRssFeedEpisodes(rawUrl, "Custom RSS Feed");
       }
     };
-    document.getElementById("rss-saved-btn").onclick = loadSavedRssFeedsView;
+    document.getElementById("rss-star-btn").onclick = () => {
+      if (rssViewLevel === "episodes" && selectedRssFeed) {
+        toggleFavoriteRssFeed(selectedRssFeed);
+      } else {
+        loadSavedRssFeedsView();
+      }
+    };
+    document.getElementById("rss-open-btn").onclick = () => {
+      if (selectedRssFeed && selectedRssFeed.feedUrl) {
+        openRssFeedEpisodes(selectedRssFeed.feedUrl, selectedRssFeed.name, selectedRssFeed.publisher);
+      }
+    };
     document.getElementById("rss-back-btn").onclick = loadSavedRssFeedsView;
     document.getElementById("podcast-search-form").onsubmit = (e) => {
       e.preventDefault();
       searchPodcastShows(document.getElementById("podcast-search-input").value);
     };
     document.getElementById("podcast-saved-btn").onclick = loadSavedPodcasts;
+    document.getElementById("podcast-open-btn").onclick = () => {
+      if (selectedSpotifyShow && selectedSpotifyShow.id) {
+        loadShowEpisodes(selectedSpotifyShow.id, selectedSpotifyShow.name, selectedSpotifyShow.publisher || "");
+      }
+    };
     document.getElementById("podcast-back-btn").onclick = () => {
+      podcastViewLevel = "shows";
       document.getElementById("podcast-section-title").textContent = "Podcast Shows";
-      document.getElementById("podcast-back-btn").style.display = "none";
+      syncSpotifyPodcastNavButtons();
       renderPodcastShows(currentPodcastShows, document.getElementById("podcast-results"));
     };
     document.getElementById("auto-extend-btn").onclick = toggleAutoExtend;

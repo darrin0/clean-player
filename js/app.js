@@ -12,9 +12,9 @@ function applySkin(skinName) {
   }
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   const themeColors = {
-    dark: "#121212",
-    light: "#f4f6f8",
-    "3d": "#0e1117",
+    dark: "#0f1012",
+    light: "#f3f5f8",
+    "3d": "#0c1018",
     girly: "#fff5f8",
   };
   if (themeMeta && themeColors[chosen]) {
@@ -68,6 +68,12 @@ function setActiveTab(tabName) {
   podcastsTab.className = tabName === "podcasts" ? "active-toggle" : "secondary";
   radioTab.className = tabName === "radio" ? "active-toggle" : "secondary";
   recentTab.className = tabName === "recent" ? "active-toggle" : "secondary";
+
+  playlistsTab.setAttribute("aria-selected", String(tabName === "playlists"));
+  searchTab.setAttribute("aria-selected", String(tabName === "search"));
+  podcastsTab.setAttribute("aria-selected", String(tabName === "podcasts"));
+  radioTab.setAttribute("aria-selected", String(tabName === "radio"));
+  recentTab.setAttribute("aria-selected", String(tabName === "recent"));
 
   playlistsView.style.display = tabName === "playlists" ? "block" : "none";
   searchView.style.display = tabName === "search" ? "block" : "none";
@@ -266,6 +272,25 @@ document.getElementById("next-btn").onclick = () => {
   if (currentRssEpisodeObj) playNextRssEpisode();
   else if (player) player.nextTrack();
 };
+
+// Keyboard accessibility: Escape closes any open modal, Space toggles playback when not typing
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closePlaylistModal();
+    closeCreatePlaylistModal();
+    closeRenamePlaylistModal();
+    closeDeletePlaylistModal();
+    closeDetailsModal();
+    closeDevicesModal();
+    return;
+  }
+  const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+  const isFormField = tag === "input" || tag === "textarea" || tag === "select" || tag === "button";
+  if (e.code === "Space" && !isFormField && document.getElementById("player-bar").style.display === "flex") {
+    e.preventDefault();
+    togglePlayPause();
+  }
+});
 
 // --- Boot: verify OAuth state on callback, restore session, and connect the audio player ---
 (async function init() {

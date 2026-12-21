@@ -1,6 +1,7 @@
 /* =========================================================
    Clean Play — Clean, Unified Design System
-   Single font family, calm hierarchy, 4 skins (dark, light, 3d, girly)
+   Single font family, calm hierarchy, 8 skins:
+   dark, light, 3d, girly, midnight, linen, ocean, retro
    ========================================================= */
 
 :root,
@@ -36,6 +37,12 @@ body[data-skin="dark"] {
   --warn-text: #fde096;
   --btn-shadow: none;
   --btn-active-shadow: none;
+  --secondary-shadow: none;
+  --secondary-active-shadow: none;
+  --danger-shadow: none;
+  --danger-active-shadow: none;
+  --danger-solid-shadow: none;
+  --danger-solid-active-shadow: none;
   --btn-active-transform: scale(0.97);
   --card-shadow: none;
   --toggle-bg: #262a31;
@@ -74,6 +81,12 @@ body[data-skin="light"] {
   --warn-text: #92400e;
   --btn-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   --btn-active-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14);
+  --secondary-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --secondary-active-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.1);
+  --danger-shadow: 0 1px 2px rgba(185, 28, 28, 0.08);
+  --danger-active-shadow: inset 0 1px 2px rgba(185, 28, 28, 0.14);
+  --danger-solid-shadow: 0 1px 3px rgba(185, 28, 28, 0.24);
+  --danger-solid-active-shadow: inset 0 1px 2px rgba(127, 29, 29, 0.3);
   --btn-active-transform: scale(0.98);
   --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   --toggle-bg: #e8edf2;
@@ -81,58 +94,86 @@ body[data-skin="light"] {
   --focus-ring: 0 0 0 3px rgba(21, 128, 61, 0.3);
 }
 
+/* Tactile Studio 3D — brushed slate bevels, recessed wells, color-matched button ledges */
 body[data-skin="3d"] {
-  --bg: #0d1118;
-  --surface: #1b2333;
-  --surface-hover: #243047;
-  --surface-elevated: #222d42;
-  --modal-bg: #161d2b;
-  --player-bg: #141a26;
-  --header-bg: rgba(13, 17, 24, 0.94);
-  --upnext-bg: #1c2536;
-  --upnext-border: #33425e;
+  --bg: #0f131b;
+  --surface: #1b2230;
+  --surface-hover: #242e40;
+  --surface-elevated: #141a25;
+  --modal-bg: #171e2b;
+  --player-bg: #141a24;
+  --header-bg: rgba(15, 19, 27, 0.94);
+  --upnext-bg: #192130;
+  --upnext-border: #2c384f;
   --accent: #22c55e;
   --accent-soft: rgba(34, 197, 94, 0.16);
-  --accent-text: #05200e;
-  --text: #f8fafc;
-  --muted: #9db0ca;
-  --border: #2e3b54;
-  --row-divider: #273349;
-  --error-bg: #3b181e;
-  --error-border: #9e3244;
-  --error-text: #ffc2cc;
-  --danger-bg: #3d1b22;
-  --danger-border: #8f3547;
-  --danger-text: #ffb3c1;
-  --danger-solid-bg: #e11d48;
-  --danger-solid-border: #fb7185;
+  --accent-text: #041d0d;
+  --text: #f3f6fb;
+  --muted: #98a8c0;
+  --border: #2d384c;
+  --row-divider: #252f42;
+  --error-bg: #3b1720;
+  --error-border: #9e3248;
+  --error-text: #ffc2ce;
+  --danger-bg: #3a1922;
+  --danger-border: #873245;
+  --danger-text: #ffb4c2;
+  --danger-solid-bg: #dc2626;
+  --danger-solid-border: #f87171;
   --danger-solid-text: #ffffff;
-  --warn-bg: #362812;
-  --warn-border: #9c7224;
+  --warn-bg: #332612;
+  --warn-border: #8f6922;
   --warn-text: #fde096;
-  --btn-shadow: 0 4px 0 #12803a, 0 6px 12px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  --btn-active-shadow: 0 1px 0 #12803a, 0 2px 4px rgba(0, 0, 0, 0.38);
-  --btn-active-transform: translateY(3px);
-  --card-shadow: 0 3px 0 #090c12, 0 5px 12px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --toggle-bg: #27334a;
-  --toggle-border: #435678;
-  --focus-ring: 0 0 0 3px rgba(34, 197, 94, 0.4);
+  --btn-shadow: 0 3px 0 #137a3a, 0 5px 12px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  --btn-active-shadow: 0 1px 0 #137a3a, 0 2px 4px rgba(0, 0, 0, 0.35), inset 0 1px 2px rgba(0, 0, 0, 0.18);
+  --secondary-shadow: 0 3px 0 #0a0d14, 0 4px 8px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --secondary-active-shadow: 0 1px 0 #0a0d14, inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  --danger-shadow: 0 3px 0 #200b11, 0 4px 8px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 190, 200, 0.16);
+  --danger-active-shadow: 0 1px 0 #200b11, inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  --danger-solid-shadow: 0 3px 0 #8a1616, 0 5px 10px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  --danger-solid-active-shadow: 0 1px 0 #8a1616, 0 2px 4px rgba(0, 0, 0, 0.34);
+  --btn-active-transform: translateY(2px);
+  --card-shadow: 0 2px 0 #090c12, 0 6px 14px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --toggle-bg: #232c3d;
+  --toggle-border: #3a4966;
+  --focus-ring: 0 0 0 3px rgba(34, 197, 94, 0.38);
 }
 
-body[data-skin="3d"] button.secondary {
-  box-shadow: 0 3px 0 #0d1118, 0 4px 8px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+body[data-skin="3d"] button:not(.secondary):not(.danger):not(.danger-solid) {
+  background: linear-gradient(180deg, #32d56e 0%, #18a94d 100%);
 }
-body[data-skin="3d"] button.secondary:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 #0d1118;
+body[data-skin="3d"] button.secondary {
+  background: linear-gradient(180deg, #273145 0%, #1b2332 100%);
+}
+body[data-skin="3d"] button.danger {
+  background: linear-gradient(180deg, #4b202b 0%, #33151d 100%);
+}
+body[data-skin="3d"] button.danger-solid {
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+}
+body[data-skin="3d"] .nav-tabs {
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+body[data-skin="3d"] .nav-tabs button.secondary {
+  background: transparent;
+  box-shadow: none;
+}
+body[data-skin="3d"] .nav-tabs button.active-toggle {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 body[data-skin="3d"] .list-item,
 body[data-skin="3d"] .radio-box,
-body[data-skin="3d"] .up-next-box {
+body[data-skin="3d"] .up-next-box,
+body[data-skin="3d"] .modal-card {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.06) 100%);
   box-shadow: var(--card-shadow);
 }
 body[data-skin="3d"] .player-bar {
-  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, #1a2130 0%, #111621 100%);
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+body[data-skin="3d"] .play-pause-hero {
+  box-shadow: 0 4px 0 #137a3a, 0 8px 18px rgba(34, 197, 94, 0.28), inset 0 2px 0 rgba(255, 255, 255, 0.35);
 }
 
 body[data-skin="girly"] {
@@ -158,19 +199,216 @@ body[data-skin="girly"] {
   --danger-bg: #ffe4ec;
   --danger-border: #f08ca8;
   --danger-text: #be123c;
-  --danger-solid-bg: #db2777;
-  --danger-solid-border: #be185d;
+  --danger-solid-bg: #e11d48;
+  --danger-solid-border: #be123c;
   --danger-solid-text: #ffffff;
   --warn-bg: #fef3c7;
   --warn-border: #f59e0b;
   --warn-text: #92400e;
   --btn-shadow: 0 2px 6px rgba(219, 39, 119, 0.2);
   --btn-active-shadow: 0 1px 3px rgba(219, 39, 119, 0.16);
+  --secondary-shadow: 0 1px 3px rgba(219, 39, 119, 0.08);
+  --secondary-active-shadow: inset 0 1px 2px rgba(219, 39, 119, 0.12);
+  --danger-shadow: 0 1px 3px rgba(190, 18, 60, 0.12);
+  --danger-active-shadow: inset 0 1px 2px rgba(190, 18, 60, 0.18);
+  --danger-solid-shadow: 0 2px 6px rgba(225, 29, 72, 0.25);
+  --danger-solid-active-shadow: 0 1px 2px rgba(190, 18, 60, 0.25);
   --btn-active-transform: scale(0.98);
   --card-shadow: 0 1px 4px rgba(219, 39, 119, 0.08);
   --toggle-bg: #ffe1ec;
   --toggle-border: #f3b3cb;
   --focus-ring: 0 0 0 3px rgba(219, 39, 119, 0.3);
+}
+
+/* Midnight Gold — Classy luxury obsidian-navy + warm champagne gold */
+body[data-skin="midnight"] {
+  --bg: #0a0d16;
+  --surface: #131826;
+  --surface-hover: #1b2236;
+  --surface-elevated: #171d2e;
+  --modal-bg: #111624;
+  --player-bg: #0e1320;
+  --header-bg: rgba(10, 13, 22, 0.94);
+  --upnext-bg: #141a2a;
+  --upnext-border: #2a3148;
+  --accent: #e5b84b;
+  --accent-soft: rgba(229, 184, 75, 0.14);
+  --accent-text: #1a1202;
+  --text: #f7f4ec;
+  --muted: #9ca4ba;
+  --border: #272e45;
+  --row-divider: #20273b;
+  --error-bg: #36161d;
+  --error-border: #962f42;
+  --error-text: #ffc2cc;
+  --danger-bg: #33161d;
+  --danger-border: #7f2d3e;
+  --danger-text: #ffadb9;
+  --danger-solid-bg: #dc2626;
+  --danger-solid-border: #f87171;
+  --danger-solid-text: #ffffff;
+  --warn-bg: #2e240e;
+  --warn-border: #8a691e;
+  --warn-text: #fde39c;
+  --btn-shadow: 0 2px 10px rgba(229, 184, 75, 0.2);
+  --btn-active-shadow: 0 1px 4px rgba(229, 184, 75, 0.14);
+  --secondary-shadow: none;
+  --secondary-active-shadow: none;
+  --danger-shadow: none;
+  --danger-active-shadow: none;
+  --danger-solid-shadow: 0 2px 8px rgba(220, 38, 38, 0.25);
+  --danger-solid-active-shadow: none;
+  --btn-active-transform: scale(0.97);
+  --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --toggle-bg: #1b2236;
+  --toggle-border: #333c59;
+  --focus-ring: 0 0 0 3px rgba(229, 184, 75, 0.36);
+}
+
+/* Warm Linen — Classy editorial cream paper + terracotta/espresso */
+body[data-skin="linen"] {
+  --bg: #f5efe6;
+  --surface: #fffdf9;
+  --surface-hover: #efe7db;
+  --surface-elevated: #ece3d5;
+  --modal-bg: #fffcf7;
+  --player-bg: #fbf7f0;
+  --header-bg: rgba(245, 239, 230, 0.94);
+  --upnext-bg: #f1e9dd;
+  --upnext-border: #dcd0be;
+  --accent: #b45309;
+  --accent-soft: rgba(180, 83, 9, 0.12);
+  --accent-text: #ffffff;
+  --text: #2a211b;
+  --muted: #6e5d50;
+  --border: #dfd3c3;
+  --row-divider: #e9dfd1;
+  --error-bg: #fdf0ef;
+  --error-border: #d97777;
+  --error-text: #991b1b;
+  --danger-bg: #fceeed;
+  --danger-border: #e5a3a1;
+  --danger-text: #b91c1c;
+  --danger-solid-bg: #c81e1e;
+  --danger-solid-border: #991b1b;
+  --danger-solid-text: #ffffff;
+  --warn-bg: #fef5df;
+  --warn-border: #d99f2b;
+  --warn-text: #7c4a08;
+  --btn-shadow: 0 1px 3px rgba(42, 33, 27, 0.12);
+  --btn-active-shadow: inset 0 1px 2px rgba(42, 33, 27, 0.18);
+  --secondary-shadow: 0 1px 2px rgba(42, 33, 27, 0.05);
+  --secondary-active-shadow: inset 0 1px 2px rgba(42, 33, 27, 0.1);
+  --danger-shadow: 0 1px 2px rgba(185, 28, 28, 0.08);
+  --danger-active-shadow: inset 0 1px 2px rgba(185, 28, 28, 0.14);
+  --danger-solid-shadow: 0 1px 3px rgba(185, 28, 28, 0.22);
+  --danger-solid-active-shadow: none;
+  --btn-active-transform: scale(0.98);
+  --card-shadow: 0 1px 3px rgba(42, 33, 27, 0.06);
+  --toggle-bg: #eadfce;
+  --toggle-border: #d2c2ad;
+  --focus-ring: 0 0 0 3px rgba(180, 83, 9, 0.3);
+}
+
+/* Ocean — Stylish twilight sea-slate + crisp aqua */
+body[data-skin="ocean"] {
+  --bg: #07131c;
+  --surface: #0e202e;
+  --surface-hover: #152e42;
+  --surface-elevated: #112636;
+  --modal-bg: #0c1b27;
+  --player-bg: #0a1823;
+  --header-bg: rgba(7, 19, 28, 0.94);
+  --upnext-bg: #102434;
+  --upnext-border: #1e3d54;
+  --accent: #22d3ee;
+  --accent-soft: rgba(34, 211, 238, 0.14);
+  --accent-text: #041d26;
+  --text: #eef8ff;
+  --muted: #8cb2c9;
+  --border: #1c394f;
+  --row-divider: #163044;
+  --error-bg: #361720;
+  --error-border: #9c3048;
+  --error-text: #ffc2cf;
+  --danger-bg: #341720;
+  --danger-border: #822f42;
+  --danger-text: #ffadbd;
+  --danger-solid-bg: #e11d48;
+  --danger-solid-border: #fb7185;
+  --danger-solid-text: #ffffff;
+  --warn-bg: #2e2512;
+  --warn-border: #8c6b21;
+  --warn-text: #fde29a;
+  --btn-shadow: 0 2px 10px rgba(34, 211, 238, 0.2);
+  --btn-active-shadow: 0 1px 4px rgba(34, 211, 238, 0.14);
+  --secondary-shadow: none;
+  --secondary-active-shadow: none;
+  --danger-shadow: none;
+  --danger-active-shadow: none;
+  --danger-solid-shadow: 0 2px 8px rgba(225, 29, 72, 0.25);
+  --danger-solid-active-shadow: none;
+  --btn-active-transform: scale(0.97);
+  --card-shadow: 0 2px 8px rgba(0, 10, 18, 0.3);
+  --toggle-bg: #142c3e;
+  --toggle-border: #264d69;
+  --focus-ring: 0 0 0 3px rgba(34, 211, 238, 0.38);
+}
+
+/* Synthwave — Fun cosmic indigo + vibrant magenta-coral neon glow */
+body[data-skin="retro"] {
+  --bg: #120921;
+  --surface: #1d1035;
+  --surface-hover: #29184a;
+  --surface-elevated: #231440;
+  --modal-bg: #190e2e;
+  --player-bg: #160c29;
+  --header-bg: rgba(18, 9, 33, 0.94);
+  --upnext-bg: #20123b;
+  --upnext-border: #3c246b;
+  --accent: #f43f8e;
+  --accent-soft: rgba(244, 63, 142, 0.18);
+  --accent-text: #ffffff;
+  --text: #faf5ff;
+  --muted: #b8a3d8;
+  --border: #382261;
+  --row-divider: #2d1b50;
+  --error-bg: #3d1226;
+  --error-border: #b32b57;
+  --error-text: #ffc2d4;
+  --danger-bg: #3b1320;
+  --danger-border: #992944;
+  --danger-text: #ffa8bd;
+  --danger-solid-bg: #dc2626;
+  --danger-solid-border: #f87171;
+  --danger-solid-text: #ffffff;
+  --warn-bg: #332210;
+  --warn-border: #a1681c;
+  --warn-text: #fde096;
+  --btn-shadow: 0 2px 12px rgba(244, 63, 142, 0.32);
+  --btn-active-shadow: 0 1px 5px rgba(244, 63, 142, 0.22);
+  --secondary-shadow: none;
+  --secondary-active-shadow: none;
+  --danger-shadow: none;
+  --danger-active-shadow: none;
+  --danger-solid-shadow: 0 2px 10px rgba(220, 38, 38, 0.3);
+  --danger-solid-active-shadow: none;
+  --btn-active-transform: scale(0.97);
+  --card-shadow: 0 2px 10px rgba(8, 2, 20, 0.36);
+  --toggle-bg: #29184a;
+  --toggle-border: #4b2f80;
+  --focus-ring: 0 0 0 3px rgba(56, 189, 248, 0.45);
+}
+
+body[data-skin="retro"] h1 {
+  background: linear-gradient(90deg, #ff5ca8 0%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+body[data-skin="retro"] .play-pause-hero {
+  background: linear-gradient(135deg, #f43f8e 0%, #a855f7 100%);
+  box-shadow: 0 4px 18px rgba(244, 63, 142, 0.42);
 }
 
 /* =========================================================
@@ -265,7 +503,8 @@ h1 {
   border-color: var(--accent);
 }
 
-header .header-actions button.secondary {
+header .header-actions button.secondary,
+header .header-actions button.active-toggle {
   padding: 0 9px;
   font-size: 0.74rem;
   height: 30px;
@@ -322,6 +561,11 @@ button.secondary {
   border: 1px solid var(--border);
   padding: 7px 11px;
   font-size: 0.8rem;
+  box-shadow: var(--secondary-shadow);
+}
+
+button.secondary:active:not(:disabled) {
+  box-shadow: var(--secondary-active-shadow);
 }
 
 button.secondary:hover:not(:disabled) {
@@ -334,6 +578,11 @@ button.danger {
   border: 1px solid var(--danger-border);
   padding: 6px 10px;
   font-size: 0.76rem;
+  box-shadow: var(--danger-shadow);
+}
+
+button.danger:active:not(:disabled) {
+  box-shadow: var(--danger-active-shadow);
 }
 
 button.danger-solid {
@@ -342,6 +591,11 @@ button.danger-solid {
   border: 1px solid var(--danger-solid-border);
   padding: 9px 16px;
   font-size: 0.85rem;
+  box-shadow: var(--danger-solid-shadow);
+}
+
+button.danger-solid:active:not(:disabled) {
+  box-shadow: var(--danger-solid-active-shadow);
 }
 
 button.active-toggle {

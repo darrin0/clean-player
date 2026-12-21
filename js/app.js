@@ -163,7 +163,7 @@ window.addEventListener("popstate", async (event) => {
 });
 
 function applySkin(skinName) {
-  const allowed = ["dark", "light", "3d", "girly"];
+  const allowed = ["dark", "light", "midnight", "linen", "ocean", "retro", "3d", "girly"];
   const chosen = allowed.includes(skinName) ? skinName : "dark";
   document.body.setAttribute("data-skin", chosen);
   const selectEl = document.getElementById("skin-select");
@@ -172,9 +172,13 @@ function applySkin(skinName) {
   }
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   const themeColors = {
-    dark: "#0f1012",
-    light: "#f3f5f8",
-    "3d": "#0c1018",
+    dark: "#111214",
+    light: "#f4f6f8",
+    midnight: "#0a0d16",
+    linen: "#f5efe6",
+    ocean: "#07131c",
+    retro: "#120921",
+    "3d": "#0f131b",
     girly: "#fff5f8",
   };
   if (themeMeta && themeColors[chosen]) {

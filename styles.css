@@ -740,6 +740,65 @@ svg.icon-sm {
   word-break: break-word;
 }
 
+.mute-editor-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.mute-editor-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.mute-editor-head button {
+  padding: 5px 10px;
+  font-size: 0.72rem;
+}
+
+.mute-cue-row {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  margin-top: 6px;
+}
+
+.mute-cue-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+}
+
+.mute-cue-word {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.mute-cue-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.76rem;
+}
+
+.mute-cue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mute-cue-actions button {
+  padding: 4px 7px;
+  font-size: 0.7rem;
+}
+
 /* =========================================================
    Fixed Bottom Player Deck
    Top-to-bottom order:

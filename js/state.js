@@ -27,10 +27,12 @@ const RSS_RESUME_STORAGE_KEY = "clean_player_rss_resume_v1";
 const PODCAST_SPEED_STORAGE_KEY = "clean_player_podcast_speed_v1";
 const USER_VOLUME_STORAGE_KEY = "clean_player_user_volume_v1";
 const NAV_STATE_STORAGE_KEY = "clean_player_nav_state_v1";
+const WORD_MUTES_STORAGE_KEY = "clean_player_word_mutes_v1";
 
 const MAX_RECENT_TRACKS = 15;
-const LYRIC_LOOKAHEAD_MS = 1200;
-const LYRIC_TAIL_PAD_MS = 600;
+const LYRIC_LOOKAHEAD_MS = 140; // Tight hardware lead time for 40ms interpolated precision clock
+const LYRIC_TAIL_PAD_MS = 80;
+const WORD_MUTE_DEFAULT_HALF_MS = 450; // ~0.9s default window centered on estimated word timestamp
 const PODCAST_SPEED_STEPS = [1.0, 1.25, 1.5, 1.75, 2.0];
 
 // Stem- and inflection-aware patterns catch common derivatives & mild symbol obfuscation without false positives on benign words

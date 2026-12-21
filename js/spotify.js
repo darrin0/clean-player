@@ -202,9 +202,11 @@ function startSeekPolling() {
         if (!st.paused) {
           currentDurationMs = st.duration || st.track_window.current_track.duration_ms || currentDurationMs;
           currentPositionMs = typeof st.position === "number" ? st.position : currentPositionMs;
+          syncLyricClock(currentPositionMs, true);
           updateSeekDisplay(currentPositionMs, currentDurationMs);
           await evaluateSyncedLyricAutoMute(currentPositionMs);
         } else {
+          syncLyricClock(typeof st.position === "number" ? st.position : currentPositionMs, false);
           // Watchdog: if music unexpectedly paused at track end and the user did not press Pause, keep music going
           checkContinuousPlaybackWatchdog(st);
         }
@@ -227,6 +229,7 @@ async function commitSeekPosition(targetMs) {
     return;
   }
 
+  syncLyricClock(currentPositionMs, !isPaused);
   await evaluateSyncedLyricAutoMute(currentPositionMs);
   if (player && deviceId && !isUsingRemoteSpeaker()) {
     try {
@@ -1151,6 +1154,97 @@ async function playPrevTrackSmart() {
   }
 }
 
+// Render the stored exact word-mute cues inside the Details modal so users can test, nudge, or mark new timestamps
+function renderDetailsMuteCues(track) {
+  const host = document.getElementById("details-mute-cues");
+  if (!host || !track) return;
+
+  const full = trackLookupByUri.get(track.uri) || track;
+  const { record } = getStoredMuteRecordForTrack(full);
+  const cues = (record && Array.isArray(record.windows)) ? record.windows : activeMuteWindows;
+
+  const headerNote = record?.calibrated
+    ? "Saved exact timestamps — reused automatically every time this song plays."
+    : "Auto-estimated word windows — tap Test and nudge ±0.2s to lock exact timing.";
+
+  let listHtml = "";
+  if (!cues || cues.length === 0) {
+    listHtml = `<div class="status" style="margin-top:6px;">No mute timestamps stored for this song yet. Tap "+ Mark Swear Now" right after hearing a word to save its exact moment.</div>`;
+  } else {
+    listHtml = cues.map((cue) => {
+      const range = `${formatPreciseTimestamp(cue.startMs)} – ${formatPreciseTimestamp(cue.endMs)}`;
+      const durSec = ((cue.endMs - cue.startMs) / 1000).toFixed(1);
+      return `
+        <div class="mute-cue-row" data-cue-id="${escapeHtml(cue.id)}">
+          <div class="mute-cue-top">
+            <span class="mute-cue-word">${escapeHtml(maskSwearWordPreview(cue.word))}</span>
+            <span class="mute-cue-time">${escapeHtml(range)} (${durSec}s)</span>
+          </div>
+          <div class="mute-cue-actions">
+            <button type="button" class="secondary cue-test-btn" data-start="${cue.startMs}">Test</button>
+            <button type="button" class="secondary cue-shift-btn" data-dstart="-200" data-dend="-200">-0.2s</button>
+            <button type="button" class="secondary cue-shift-btn" data-dstart="200" data-dend="200">+0.2s</button>
+            <button type="button" class="secondary cue-shift-btn" data-dstart="100" data-dend="-100">Tighter</button>
+            <button type="button" class="secondary cue-shift-btn" data-dstart="-100" data-dend="100">Wider</button>
+            <button type="button" class="danger cue-del-btn" aria-label="Delete cue">&times;</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  host.innerHTML = `
+    <div class="mute-editor-box">
+      <div class="mute-editor-head">
+        <div class="detail-key" style="margin:0;">Exact Mute Timestamps (${cues ? cues.length : 0})</div>
+        <button type="button" id="mark-swear-now-btn" class="secondary">+ Mark Swear Now</button>
+      </div>
+      <div class="status" style="margin-bottom:8px;">${escapeHtml(headerNote)}</div>
+      ${listHtml}
+    </div>
+  `;
+
+  const markBtn = document.getElementById("mark-swear-now-btn");
+  if (markBtn) {
+    markBtn.onclick = () => {
+      markSwearAtCurrentTimestamp(full);
+      renderDetailsMuteCues(full);
+    };
+  }
+
+  host.querySelectorAll(".cue-test-btn").forEach((btn) => {
+    btn.onclick = async () => {
+      const startMs = Number(btn.getAttribute("data-start")) || 0;
+      const previewPos = Math.max(0, startMs - 2000);
+      await commitSeekPosition(previewPos);
+      if (isPaused && player) {
+        userRequestedPause = false;
+        player.togglePlay();
+      }
+      setStatus(`Testing mute cue from ${formatPreciseTimestamp(previewPos)}`);
+    };
+  });
+
+  host.querySelectorAll(".cue-shift-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const row = btn.closest(".mute-cue-row");
+      const cueId = row && row.getAttribute("data-cue-id");
+      const dStart = Number(btn.getAttribute("data-dstart")) || 0;
+      const dEnd = Number(btn.getAttribute("data-dend")) || 0;
+      adjustWordMuteCue(full, cueId, dStart, dEnd);
+      renderDetailsMuteCues(full);
+    };
+  });
+
+  host.querySelectorAll(".cue-del-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const row = btn.closest(".mute-cue-row");
+      const cueId = row && row.getAttribute("data-cue-id");
+      deleteWordMuteCue(full, cueId);
+      renderDetailsMuteCues(full);
+    };
+  });
+}
+
 // --- Modals: Song Details, Create / Rename / Delete Playlist ---
 function openSongDetails(track) {
   if (!track) return;
@@ -1178,7 +1272,8 @@ function openSongDetails(track) {
   const addActionHtml = !isEp && full.uri
     ? `<div style="margin-bottom:12px;">
          <button type="button" id="details-add-to-playlist-btn" style="width:100%;">+ Add to Playlist</button>
-       </div>`
+       </div>
+       <div id="details-mute-cues" style="margin-bottom:12px;"></div>`
     : "";
 
   bodyEl.innerHTML = addActionHtml + rows
@@ -1197,6 +1292,10 @@ function openSongDetails(track) {
       closeDetailsModal();
       openAddToPlaylistModal(full);
     };
+  }
+
+  if (!isEp && full.uri) {
+    renderDetailsMuteCues(full);
   }
 
   document.getElementById("details-modal").style.display = "flex";
@@ -2456,6 +2555,7 @@ async function initSpotifyPlayer() {
 
         currentDurationMs = state.duration || current.duration_ms || 0;
         currentPositionMs = typeof state.position === "number" ? state.position : 0;
+        syncLyricClock(currentPositionMs, !isPaused);
         updateSeekDisplay(currentPositionMs, currentDurationMs);
         updateMediaSessionPlaybackState(isPaused, currentPositionMs, currentDurationMs);
         evaluateSyncedLyricAutoMute(currentPositionMs);

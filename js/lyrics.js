@@ -1,23 +1,46 @@
 // =========================================================
-// LRCLIB Synced Lyrics Lookup & Timed Auto-Mute Controller
+// Precision Word-Timestamp Mute Engine, Persistent Cue Store,
+// LRCLIB Word Extraction & Official Clean/Radio Edit Swapper
 // =========================================================
 
 let preAutoMuteVolume = userVolume;
 let remoteVolumeUnsupported = false;
 let lastLyricBadgeState = { text: "", tone: "" };
+let activeMuteWindows = []; // [{ id, word, startMs, endMs, lineText, calibrated }]
+let lyricClockBasePosMs = 0;
+let lyricClockBasePerfMs = 0;
+let lyricClockRunning = false;
+let lyricPrecisionInterval = null;
+let lyricMuteTransitionBusy = false;
+
 const cleanEditLookupCache = new Map(); // originalUri -> cleanEditTrack | null
 const swappedCleanEditUris = new Set(); // URIs confirmed as studio Clean / Radio Edits
 
 const OFFICIAL_CLEAN_EDIT_REGEX = /\b(?:radio\s+edit|radio\s+version|clean\s+edit|clean\s+version|edited\s+version|clean\s+album)\b|[\(\[]\s*(?:clean|edited|radio(?:\s+edit|\s+version)?)\s*[\)\]]/i;
 const AVOID_ALT_VERSION_REGEX = /\b(?:karaoke|tribute|lullaby|8-bit|kidz\s+bop|instrumental|cover|remix|sped\s+up|slowed)\b/i;
 
-function isOfficialCleanEdit(track) {
-  if (!track) return false;
-  if (track.uri && swappedCleanEditUris.has(track.uri)) return true;
-  if (track.explicit === true) return false;
-  const title = String(track.name || "");
-  const album = String(track.album?.name || "");
-  return OFFICIAL_CLEAN_EDIT_REGEX.test(title) || OFFICIAL_CLEAN_EDIT_REGEX.test(album);
+// --- Persistent Exact Word-Mute Store (localStorage) ---
+let storedWordMutes = loadStoredWordMutes();
+
+function loadStoredWordMutes() {
+  try {
+    const raw = localStorage.getItem(WORD_MUTES_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function persistStoredWordMutes() {
+  try {
+    const entries = Object.entries(storedWordMutes);
+    if (entries.length > 250) {
+      entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+      storedWordMutes = Object.fromEntries(entries.slice(0, 250));
+    }
+    localStorage.setItem(WORD_MUTES_STORAGE_KEY, JSON.stringify(storedWordMutes));
+  } catch (e) {}
 }
 
 function normalizeComparableText(str) {
@@ -27,7 +50,163 @@ function normalizeComparableText(str) {
     .trim();
 }
 
-// Search Spotify for an official Clean / Radio Edit version by the exact same artist
+function cleanTrackTitleForLyrics(rawTitle) {
+  return String(rawTitle || "")
+    .replace(/\s*[\(\[](?:feat\.?|ft\.?|with|remaster(?:ed)?|live|radio edit|single version|album version|deluxe|bonus|explicit|clean|version|edit|mono|stereo)[^\)\]]*[\)\]]/gi, "")
+    .replace(/\s*-\s*(?:remaster(?:ed)?|live|radio edit|single version|album version|deluxe|bonus|explicit|clean|acoustic|demo|\d{4}\s+remaster).*$/i, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+// Stable key shared across album reissues of the exact same song + artist
+function getWordMuteSongKey(track) {
+  if (!track) return "";
+  const full = (track.uri && trackLookupByUri.get(track.uri)) || track;
+  const baseTitle = normalizeComparableText(cleanTrackTitleForLyrics(full.name || ""));
+  const artist = normalizeComparableText(full.artists?.[0]?.name || "");
+  if (baseTitle && artist) return `${baseTitle}::${artist}`;
+  return full.uri || "";
+}
+
+function getStoredMuteRecordForTrack(track) {
+  const key = getWordMuteSongKey(track);
+  if (key && storedWordMutes[key]) return { key, record: storedWordMutes[key] };
+  if (track?.uri && storedWordMutes[track.uri]) return { key: track.uri, record: storedWordMutes[track.uri] };
+  return { key, record: null };
+}
+
+function saveWordMuteRecordForTrack(track, windows, calibrated = false) {
+  if (!track) return;
+  const full = (track.uri && trackLookupByUri.get(track.uri)) || track;
+  const key = getWordMuteSongKey(full);
+  if (!key) return;
+
+  const cleanedWindows = (windows || [])
+    .filter((w) => w && Number.isFinite(w.startMs) && Number.isFinite(w.endMs) && w.endMs > w.startMs)
+    .map((w, idx) => ({
+      id: w.id || `w_${Date.now()}_${idx}`,
+      word: String(w.word || "swear").slice(0, 24),
+      startMs: Math.max(0, Math.round(w.startMs)),
+      endMs: Math.max(200, Math.round(w.endMs)),
+      lineText: String(w.lineText || "").slice(0, 140),
+      calibrated: Boolean(w.calibrated || calibrated)
+    }))
+    .sort((a, b) => a.startMs - b.startMs);
+
+  storedWordMutes[key] = {
+    trackName: full.name || "Untitled",
+    artist: full.artists?.[0]?.name || "",
+    uri: full.uri || "",
+    calibrated: Boolean(calibrated || cleanedWindows.some((w) => w.calibrated)),
+    updatedAt: Date.now(),
+    windows: cleanedWindows
+  };
+  persistStoredWordMutes();
+
+  if (currentPlayingTrack && getWordMuteSongKey(currentPlayingTrack) === key) {
+    activeMuteWindows = cleanedWindows.slice();
+    refreshLyricStatusBadgeForActiveWindows();
+  }
+}
+
+function maskSwearWordPreview(word) {
+  const s = String(word || "").trim();
+  if (!s) return "****";
+  if (s.length <= 2) return s[0] + "*";
+  return s[0] + "*".repeat(Math.min(5, s.length - 1));
+}
+
+function formatPreciseTimestamp(ms) {
+  const safe = Math.max(0, Number(ms) || 0);
+  const totalSec = safe / 1000;
+  const mins = Math.floor(totalSec / 60);
+  const secs = (totalSec % 60).toFixed(1).padStart(4, "0");
+  return `${mins}:${secs}`;
+}
+
+// --- High-Precision 40ms Interpolated Playback Clock ---
+function syncLyricClock(posMs, running) {
+  lyricClockBasePosMs = Math.max(0, Number(posMs) || 0);
+  lyricClockBasePerfMs = performance.now();
+  lyricClockRunning = Boolean(running);
+  ensureLyricPrecisionLoop();
+}
+
+function getInterpolatedPlaybackPosMs() {
+  if (!lyricClockRunning) return lyricClockBasePosMs;
+  const elapsed = Math.max(0, performance.now() - lyricClockBasePerfMs);
+  const est = lyricClockBasePosMs + elapsed;
+  return currentDurationMs > 0 ? Math.min(currentDurationMs, est) : est;
+}
+
+function ensureLyricPrecisionLoop() {
+  if (lyricPrecisionInterval) return;
+  lyricPrecisionInterval = setInterval(() => {
+    if (!lyricClockRunning || isSeeking || currentRssEpisodeObj) return;
+    if (!lyricMuteEnabled || activeMuteWindows.length === 0) return;
+    const estPos = getInterpolatedPlaybackPosMs();
+    evaluateSyncedLyricAutoMute(estPos);
+  }, 40);
+}
+
+// --- Status Badge Helpers ---
+function setLyricStatusBadge(text, tone = "") {
+  lastLyricBadgeState = { text, tone };
+  const badge = document.getElementById("lyric-status-badge");
+  if (!badge) return;
+  if (!text) {
+    badge.style.display = "none";
+    return;
+  }
+  badge.style.display = "inline-flex";
+  badge.textContent = text;
+  badge.className = tone ? `lyric-badge ${tone}` : "lyric-badge";
+}
+
+function refreshLyricStatusBadgeForActiveWindows() {
+  if (!lyricMuteEnabled) {
+    setLyricStatusBadge("Lyrics: Off");
+    return;
+  }
+  if (currentPlayingTrack && isOfficialCleanEdit(trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack)) {
+    setLyricStatusBadge("Official Clean Edit", "armed");
+    return;
+  }
+  if (activeMuteWindows.length > 0) {
+    const hasCalibrated = activeMuteWindows.some((w) => w.calibrated);
+    const label = hasCalibrated ? "Exact Mute" : "Word Mute";
+    const suffix = isUsingRemoteSpeaker() && remoteVolumeUnsupported ? " (Local Only)" : "";
+    setLyricStatusBadge(
+      `${label} (${activeMuteWindows.length})${suffix}`,
+      isUsingRemoteSpeaker() && remoteVolumeUnsupported ? "warn" : "armed"
+    );
+  } else if (syncedLyricLines.length > 0) {
+    setLyricStatusBadge("Lyrics: Clean", "armed");
+  }
+}
+
+function updateLyricMuteButton() {
+  const btn = document.getElementById("lyric-mute-btn");
+  if (!btn) return;
+  btn.textContent = lyricMuteEnabled ? "Lyric Mute: On" : "Lyric Mute: Off";
+  btn.className = lyricMuteEnabled ? "active-toggle" : "secondary";
+  if (!lyricMuteEnabled) {
+    setLyricStatusBadge("Lyrics: Off");
+  } else {
+    refreshLyricStatusBadgeForActiveWindows();
+  }
+}
+
+// --- Official Clean / Radio Edit Resolver (Option 3) ---
+function isOfficialCleanEdit(track) {
+  if (!track) return false;
+  if (track.uri && swappedCleanEditUris.has(track.uri)) return true;
+  if (track.explicit === true) return false;
+  const title = String(track.name || "");
+  const album = String(track.album?.name || "");
+  return OFFICIAL_CLEAN_EDIT_REGEX.test(title) || OFFICIAL_CLEAN_EDIT_REGEX.test(album);
+}
+
 async function findOfficialCleanEditOnSpotify(track) {
   if (!track || !track.uri || !navigator.onLine) return null;
   if (isOfficialCleanEdit(track)) return null;
@@ -74,7 +253,6 @@ async function findOfficialCleanEditOnSpotify(track) {
         if (AVOID_ALT_VERSION_REGEX.test(cand.name || "") || AVOID_ALT_VERSION_REGEX.test(cand.album?.name || "")) return;
         if (!origWasLive && /\blive\b/i.test(cand.name || "")) return;
 
-        // Strict same-artist and same-song-title checks prevent covers or wrong songs
         const candArtist = normalizeComparableText(cand.artists?.[0]?.name || "");
         if (!candArtist || (candArtist !== normArtist && !candArtist.includes(normArtist) && !normArtist.includes(candArtist))) {
           return;
@@ -86,7 +264,6 @@ async function findOfficialCleanEditOnSpotify(track) {
           return;
         }
 
-        // Score: prefer explicit "Radio Edit" / "Clean" in track title over album-level tag
         let score = 10;
         if (/\bradio\s+edit\b/i.test(cand.name || "")) score += 10;
         else if (OFFICIAL_CLEAN_EDIT_REGEX.test(cand.name || "")) score += 6;
@@ -110,7 +287,6 @@ async function findOfficialCleanEditOnSpotify(track) {
   }
 }
 
-// Seamlessly switch the currently playing track to its official Clean / Radio Edit at the same timestamp
 async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
   if (!originalTrack || !cleanEditTrack || !cleanEditTrack.uri) return false;
   if (!currentPlayingTrack || currentPlayingTrack.uri !== originalTrack.uri) return false;
@@ -119,7 +295,7 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
   const activeDev = getActiveTargetDeviceId();
   if (!activeDev) return false;
 
-  let resumePosMs = currentPositionMs || 0;
+  let resumePosMs = getInterpolatedPlaybackPosMs() || currentPositionMs || 0;
   if (player && !isUsingRemoteSpeaker()) {
     try {
       const st = await player.getCurrentState();
@@ -128,7 +304,6 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
     } catch (e) {}
   }
 
-  // Clamp resume position safely within the clean edit's duration
   if (cleanEditTrack.duration_ms > 0 && resumePosMs >= cleanEditTrack.duration_ms - 1500) {
     return false;
   }
@@ -136,7 +311,6 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
   swappedCleanEditUris.add(cleanEditTrack.uri);
   indexTracks([cleanEditTrack]);
 
-  // Replace the track in-place inside activeQueueTracks so Up Next stays seamless
   const idx = resolveQueueIndex(activeQueueTracks, originalTrack, activeQueueIndex);
   let urisToPlay = [cleanEditTrack.uri];
   if (idx >= 0) {
@@ -147,7 +321,6 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
     spotifyEnqueuedIndex = idx + windowSlice.length;
   }
 
-  // Restore volume immediately if auto-mute had already engaged
   if (lyricAutoMutedActive && !isMuted) {
     lyricAutoMutedActive = false;
     await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
@@ -156,6 +329,7 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
   currentPlayingTrack = cleanEditTrack;
   currentSyncedTrackUri = cleanEditTrack.uri;
   syncedLyricLines = [];
+  activeMuteWindows = [];
 
   try {
     await spotifyFetch(`/me/player/play?device_id=${encodeURIComponent(activeDev)}`, {
@@ -175,74 +349,156 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
   }
 }
 
-function setLyricStatusBadge(text, tone = "") {
-  lastLyricBadgeState = { text, tone };
-  const badge = document.getElementById("lyric-status-badge");
-  if (!badge) return;
-  if (!text) {
-    badge.style.display = "none";
-    return;
-  }
-  badge.style.display = "inline-flex";
-  badge.textContent = text;
-  badge.className = tone ? `lyric-badge ${tone}` : "lyric-badge";
-}
-
-function updateLyricMuteButton() {
-  const btn = document.getElementById("lyric-mute-btn");
-  if (!btn) return;
-  btn.textContent = lyricMuteEnabled ? "Lyric Mute: On" : "Lyric Mute: Off";
-  btn.className = lyricMuteEnabled ? "active-toggle" : "secondary";
-  if (!lyricMuteEnabled) {
-    setLyricStatusBadge("Lyrics: Off");
-  }
-}
-
+// --- LRC & Enhanced-LRC Word-Level Extraction ---
 function lineContainsBlockedWord(text) {
   return containsBlockedWord(text);
 }
 
-// Strip edition/remaster/featuring suffixes so LRCLIB matches songs with messy Spotify titles
-function cleanTrackTitleForLyrics(rawTitle) {
-  return String(rawTitle || "")
-    .replace(/\s*[\(\[](?:feat\.?|ft\.?|with|remaster(?:ed)?|live|radio edit|single version|album version|deluxe|bonus|explicit|clean|version|edit|mono|stereo)[^\)\]]*[\)\]]/gi, "")
-    .replace(/\s*-\s*(?:remaster(?:ed)?|live|radio edit|single version|album version|deluxe|bonus|explicit|clean|acoustic|demo|\d{4}\s+remaster).*$/i, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
+function findBlockedMatchesInText(text) {
+  const str = String(text || "");
+  const hits = [];
+  BLOCKED_WORD_PATTERNS.forEach((rx) => {
+    const gRx = new RegExp(rx.source, "gi");
+    let m;
+    while ((m = gRx.exec(str)) !== null) {
+      hits.push({
+        word: m[0],
+        index: m.index,
+        length: m[0].length
+      });
+    }
+  });
+  hits.sort((a, b) => a.index - b.index);
+  // Deduplicate overlapping regex matches
+  const deduped = [];
+  for (const h of hits) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && h.index < prev.index + prev.length) continue;
+    deduped.push(h);
+  }
+  return deduped;
 }
 
+function parseTimestampToMs(minsStr, secsStr, fracStr) {
+  const mins = Number(minsStr) || 0;
+  const secs = Number(secsStr) || 0;
+  const fracRaw = fracStr || "0";
+  const ms = fracRaw.length === 1
+    ? Number(fracRaw) * 100
+    : fracRaw.length === 2
+      ? Number(fracRaw) * 10
+      : Number(fracRaw);
+  return mins * 60000 + secs * 1000 + ms;
+}
+
+// Parse standard LRC (and Enhanced LRC `<mm:ss.xx>` word timestamps when present)
 function parseLrcLines(lrcText) {
   if (!lrcText || typeof lrcText !== "string") return [];
   const rows = [];
   const lineRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)/;
+
   lrcText.split(/\r?\n/).forEach((rawLine) => {
     const match = rawLine.match(lineRegex);
     if (!match) return;
-    const mins = Number(match[1]) || 0;
-    const secs = Number(match[2]) || 0;
-    const fracRaw = match[3] || "0";
-    const ms = fracRaw.length === 1
-      ? Number(fracRaw) * 100
-      : fracRaw.length === 2
-        ? Number(fracRaw) * 10
-        : Number(fracRaw);
-    const startMs = mins * 60000 + secs * 1000 + ms;
-    const text = (match[4] || "").trim();
+    const startMs = parseTimestampToMs(match[1], match[2], match[3]);
+    const rawContent = (match[4] || "").trim();
+
+    // Detect Enhanced LRC inline word tags like `<00:40.12>ass`
+    const enhancedTokens = [];
+    const enhRx = /<(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?>\s*([^<]*)/g;
+    let em;
+    while ((em = enhRx.exec(rawContent)) !== null) {
+      enhancedTokens.push({
+        startMs: parseTimestampToMs(em[1], em[2], em[3]),
+        text: (em[4] || "").trim()
+      });
+    }
+
+    const plainText = rawContent.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, " ").replace(/\s+/g, " ").trim();
     rows.push({
       startMs,
-      text,
-      flagged: lineContainsBlockedWord(text),
+      text: plainText,
+      enhancedTokens,
+      flagged: lineContainsBlockedWord(plainText),
     });
   });
+
   rows.sort((a, b) => a.startMs - b.startMs);
   return rows.map((row, idx) => {
     const nextRow = rows[idx + 1];
-    const endMs = nextRow ? nextRow.startMs : row.startMs + 4500;
+    const nextStartMs = nextRow ? nextRow.startMs : row.startMs + 4500;
     return {
       ...row,
-      endMs,
+      endMs: nextStartMs,
     };
   });
+}
+
+// Extract tight word-level mute windows from parsed LRC lines (capping instrumental gaps!)
+function extractWordMuteWindowsFromLrc(lines) {
+  const windows = [];
+
+  (lines || []).forEach((line, lineIdx) => {
+    if (!line || !line.flagged) return;
+
+    // 1. If Enhanced LRC provided exact inline word timestamps, use them directly!
+    if (Array.isArray(line.enhancedTokens) && line.enhancedTokens.length > 0) {
+      line.enhancedTokens.forEach((tok, tokIdx) => {
+        const matches = findBlockedMatchesInText(tok.text);
+        if (!matches.length) return;
+        const nextTok = line.enhancedTokens[tokIdx + 1];
+        const rawEnd = nextTok ? nextTok.startMs : Math.min(line.endMs, tok.startMs + 650);
+        const dur = Math.min(900, Math.max(350, rawEnd - tok.startMs));
+        windows.push({
+          id: `lrc_enh_${lineIdx}_${tokIdx}`,
+          word: matches[0].word,
+          startMs: Math.max(0, tok.startMs - 160),
+          endMs: tok.startMs + dur + 120,
+          lineText: line.text,
+          calibrated: true
+        });
+      });
+      return;
+    }
+
+    // 2. Standard line-synced LRC: cap sung duration to exclude instrumental pauses & interpolate word position
+    const rawGapMs = Math.max(700, (line.endMs || line.startMs + 3500) - line.startMs);
+    const wordCount = Math.max(1, line.text.split(/\s+/).filter(Boolean).length);
+    const estimatedSungMs = Math.min(rawGapMs, Math.max(1100, Math.min(5500, wordCount * 340)));
+
+    const matches = findBlockedMatchesInText(line.text);
+    const totalLen = Math.max(1, line.text.length);
+
+    matches.forEach((m, hitIdx) => {
+      const centerRatio = (m.index + m.length * 0.5) / totalLen;
+      const estimatedCenterMs = line.startMs + estimatedSungMs * centerRatio;
+      const startMs = Math.max(line.startMs - 150, estimatedCenterMs - WORD_MUTE_DEFAULT_HALF_MS);
+      const endMs = Math.min(line.startMs + estimatedSungMs + 250, estimatedCenterMs + WORD_MUTE_DEFAULT_HALF_MS);
+
+      windows.push({
+        id: `lrc_est_${lineIdx}_${hitIdx}`,
+        word: m.word,
+        startMs: Math.max(0, Math.round(startMs)),
+        endMs: Math.round(Math.max(startMs + 550, endMs)),
+        lineText: line.text,
+        calibrated: false
+      });
+    });
+  });
+
+  // Merge overlapping windows (e.g., two swear words right next to each other)
+  windows.sort((a, b) => a.startMs - b.startMs);
+  const merged = [];
+  for (const w of windows) {
+    const prev = merged[merged.length - 1];
+    if (prev && w.startMs <= prev.endMs + 150) {
+      prev.endMs = Math.max(prev.endMs, w.endMs);
+      if (!prev.word.includes(w.word)) prev.word = `${prev.word}, ${w.word}`;
+    } else {
+      merged.push(w);
+    }
+  }
+  return merged;
 }
 
 async function queryLrclibExact(trackName, artistName, durationSec) {
@@ -282,16 +538,55 @@ async function queryLrclibSearch(trackName, artistName, durationSec) {
   return withSynced[0].syncedLyrics;
 }
 
-// Fetch timestamped LRC lyrics from LRCLIB (exact match -> cleaned title -> search fallback)
+// Load stored exact word-mute cues first; otherwise extract from LRCLIB, store them, and check for Official Clean Edit
 async function loadSyncedLyricsForTrack(track) {
   if (!track || !track.uri) return;
   if (currentSyncedTrackUri === track.uri) return;
   currentSyncedTrackUri = track.uri;
   syncedLyricLines = [];
+  activeMuteWindows = [];
 
   if (isEpisodeUri(track.uri) || isRssEpisodeUri(track.uri)) {
     setLyricStatusBadge("");
     return;
+  }
+
+  const full = trackLookupByUri.get(track.uri) || track;
+
+  if (!lyricMuteEnabled) {
+    setLyricStatusBadge("Lyrics: Off");
+    return;
+  }
+
+  if (isOfficialCleanEdit(full)) {
+    setLyricStatusBadge("Official Clean Edit", "armed");
+    return;
+  }
+
+  // 1. Check stored per-song mute timestamps FIRST (instant & works offline on repeat plays!)
+  const { record } = getStoredMuteRecordForTrack(full);
+  if (record && Array.isArray(record.windows)) {
+    if (record.windows.length > 0) {
+      activeMuteWindows = record.windows.slice();
+      refreshLyricStatusBadgeForActiveWindows();
+      const label = record.calibrated ? "exact" : "saved";
+      setStatus(`Loaded ${activeMuteWindows.length} ${label} mute timestamp(s) for "${full.name || "song"}"`);
+      // If cues were auto-extracted (not manually calibrated), still check for an official Clean Edit in the background
+      if (!record.calibrated && navigator.onLine) {
+        findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
+          if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
+            swapCurrentTrackToCleanEdit(full, cleanEdit);
+          }
+        });
+      }
+      return;
+    }
+    // User explicitly cleared all cues for this song — respect their calibration
+    if (record.calibrated) {
+      activeMuteWindows = [];
+      setLyricStatusBadge("Lyrics: Clean", "armed");
+      return;
+    }
   }
 
   if (!navigator.onLine) {
@@ -299,17 +594,8 @@ async function loadSyncedLyricsForTrack(track) {
     return;
   }
 
-  if (!lyricMuteEnabled) {
-    setLyricStatusBadge("Lyrics: Off");
-  } else if (isOfficialCleanEdit(trackLookupByUri.get(track.uri) || track)) {
-    // Official studio Clean / Radio Edit: no need to mute audio over already-edited vocals
-    setLyricStatusBadge("Official Clean Edit", "armed");
-    return;
-  } else {
-    setLyricStatusBadge("Lyrics: Checking...");
-  }
+  setLyricStatusBadge("Lyrics: Checking...");
 
-  const full = trackLookupByUri.get(track.uri) || track;
   const rawTitle = full.name || track.name || "";
   const cleanedTitle = cleanTrackTitleForLyrics(rawTitle);
   const artist = (full.artists && full.artists[0] && full.artists[0].name)
@@ -334,15 +620,17 @@ async function loadSyncedLyricsForTrack(track) {
 
     if (lrcText) {
       syncedLyricLines = parseLrcLines(lrcText);
-      const flaggedCount = syncedLyricLines.filter((l) => l.flagged).length;
+      const extractedWindows = extractWordMuteWindowsFromLrc(syncedLyricLines);
+
       if (!lyricMuteEnabled) {
         setLyricStatusBadge("Lyrics: Off");
-      } else if (flaggedCount > 0) {
-        const suffix = isUsingRemoteSpeaker() && remoteVolumeUnsupported ? " (Local Only)" : "";
-        setLyricStatusBadge(`Lyrics: Armed (${flaggedCount})${suffix}`, isUsingRemoteSpeaker() && remoteVolumeUnsupported ? "warn" : "armed");
-        setStatus(`Synced lyrics loaded: ${flaggedCount} flagged line(s) armed — checking for official Radio Edit...`);
+      } else if (extractedWindows.length > 0) {
+        activeMuteWindows = extractedWindows;
+        // Persist the computed word-level timestamps so future plays load them immediately
+        saveWordMuteRecordForTrack(full, extractedWindows, extractedWindows.every((w) => w.calibrated));
+        refreshLyricStatusBadgeForActiveWindows();
+        setStatus(`Word mute armed (${extractedWindows.length}) — checking for official Clean Edit...`);
 
-        // Option 3: Check Spotify for an official Clean / Radio Edit version to avoid awkward full-line muting
         findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
           if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
             swapCurrentTrackToCleanEdit(full, cleanEdit);
@@ -351,6 +639,9 @@ async function loadSyncedLyricsForTrack(track) {
       } else {
         setLyricStatusBadge("Lyrics: Clean", "armed");
       }
+    } else if (record && Array.isArray(record.windows) && record.windows.length > 0) {
+      activeMuteWindows = record.windows.slice();
+      refreshLyricStatusBadgeForActiveWindows();
     } else {
       setLyricStatusBadge(lyricMuteEnabled ? "Lyrics: Unavailable" : "Lyrics: Off");
     }
@@ -361,7 +652,52 @@ async function loadSyncedLyricsForTrack(track) {
   }
 }
 
-// Apply volume change on local Web Playback SDK or remote Spotify Connect speaker
+// --- Interactive Cue Editor Helpers (called from Details Modal) ---
+function markSwearAtCurrentTimestamp(track, wordLabel = "swear") {
+  if (!track) return;
+  const full = trackLookupByUri.get(track.uri) || track;
+  const nowPos = Math.round(getInterpolatedPlaybackPosMs() || currentPositionMs || 0);
+  // User typically taps right after hearing the word (~0.5s reaction time), so center window slightly behind current pos
+  const startMs = Math.max(0, nowPos - 900);
+  const endMs = Math.max(startMs + 600, nowPos + 150);
+  const { record } = getStoredMuteRecordForTrack(full);
+  const existing = (record && Array.isArray(record.windows) ? record.windows.slice() : activeMuteWindows.slice());
+  existing.push({
+    id: `manual_${Date.now()}`,
+    word: (wordLabel || "swear").trim() || "swear",
+    startMs,
+    endMs,
+    lineText: "Marked manually",
+    calibrated: true
+  });
+  saveWordMuteRecordForTrack(full, existing, true);
+  setStatus(`Saved exact mute cue at ${formatPreciseTimestamp(startMs)} – ${formatPreciseTimestamp(endMs)}`);
+}
+
+function adjustWordMuteCue(track, cueId, deltaStartMs, deltaEndMs) {
+  if (!track || !cueId) return;
+  const full = trackLookupByUri.get(track.uri) || track;
+  const { record } = getStoredMuteRecordForTrack(full);
+  const list = (record && Array.isArray(record.windows) ? record.windows.slice() : activeMuteWindows.slice());
+  const updated = list.map((w) => {
+    if (w.id !== cueId) return w;
+    const nextStart = Math.max(0, w.startMs + deltaStartMs);
+    const nextEnd = Math.max(nextStart + 300, w.endMs + deltaEndMs);
+    return { ...w, startMs: nextStart, endMs: nextEnd, calibrated: true };
+  });
+  saveWordMuteRecordForTrack(full, updated, true);
+}
+
+function deleteWordMuteCue(track, cueId) {
+  if (!track || !cueId) return;
+  const full = trackLookupByUri.get(track.uri) || track;
+  const { record } = getStoredMuteRecordForTrack(full);
+  const list = (record && Array.isArray(record.windows) ? record.windows.slice() : activeMuteWindows.slice());
+  const remaining = list.filter((w) => w.id !== cueId);
+  saveWordMuteRecordForTrack(full, remaining, true);
+}
+
+// --- Volume Control & Real-Time Evaluation ---
 async function setSpotifyPlaybackVolume(volFraction) {
   const clamped = Math.min(1, Math.max(0, Number(volFraction) || 0));
   if (isUsingRemoteSpeaker()) {
@@ -391,7 +727,6 @@ async function setSpotifyPlaybackVolume(volFraction) {
   return false;
 }
 
-// Remember the user's current volume before temporarily muting
 async function captureCurrentUserVolume() {
   if (!isUsingRemoteSpeaker() && player && typeof player.getVolume === "function") {
     try {
@@ -406,37 +741,53 @@ async function captureCurrentUserVolume() {
   preAutoMuteVolume = userVolume || 0.85;
 }
 
-// Temporarily mute Spotify playback slightly ahead of any flagged lyric line and restore previous volume afterward
+// Mute audio ONLY during the exact stored word timestamp window and restore immediately after
 async function evaluateSyncedLyricAutoMute(posMs) {
   if ((!player && !isUsingRemoteSpeaker()) || isMuted || currentRssEpisodeObj) return;
-  if (!lyricMuteEnabled || syncedLyricLines.length === 0) {
+  if (lyricMuteTransitionBusy) return;
+  if (!lyricMuteEnabled || activeMuteWindows.length === 0) {
     if (lyricAutoMutedActive) {
+      lyricMuteTransitionBusy = true;
       lyricAutoMutedActive = false;
-      await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
+      try {
+        await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
+      } finally {
+        lyricMuteTransitionBusy = false;
+      }
     }
     return;
   }
 
-  const lookaheadPos = (Number(posMs) || 0) + LYRIC_LOOKAHEAD_MS;
-  const shouldMute = syncedLyricLines.some(
-    (line) =>
-      line.flagged &&
-      lookaheadPos >= line.startMs &&
-      (Number(posMs) || 0) <= line.endMs + LYRIC_TAIL_PAD_MS
+  const pos = Number(posMs) || 0;
+  const lookaheadPos = pos + LYRIC_LOOKAHEAD_MS;
+  const shouldMute = activeMuteWindows.some(
+    (w) => lookaheadPos >= w.startMs && pos <= w.endMs + LYRIC_TAIL_PAD_MS
   );
 
   if (shouldMute && !lyricAutoMutedActive) {
-    await captureCurrentUserVolume();
+    lyricMuteTransitionBusy = true;
     lyricAutoMutedActive = true;
-    const ok = await setSpotifyPlaybackVolume(0);
-    if (ok) {
-      setStatus("Auto-muted lyric line");
+    try {
+      await captureCurrentUserVolume();
+      const ok = await setSpotifyPlaybackVolume(0);
+      if (ok) {
+        setStatus("Muted flagged word");
+      } else {
+        lyricAutoMutedActive = false;
+      }
+    } finally {
+      lyricMuteTransitionBusy = false;
     }
   } else if (!shouldMute && lyricAutoMutedActive) {
+    lyricMuteTransitionBusy = true;
     lyricAutoMutedActive = false;
-    const ok = await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
-    if (ok) {
-      setStatus("Restored audio after lyric line");
+    try {
+      const ok = await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
+      if (ok) {
+        setStatus("Restored audio");
+      }
+    } finally {
+      lyricMuteTransitionBusy = false;
     }
   }
 }
@@ -450,13 +801,12 @@ async function toggleLyricMute() {
     await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
   }
   if (lyricMuteEnabled) {
-    const flaggedCount = syncedLyricLines.filter((l) => l.flagged).length;
-    if (syncedLyricLines.length > 0) {
-      setLyricStatusBadge(flaggedCount > 0 ? `Lyrics: Armed (${flaggedCount})` : "Lyrics: Clean", "armed");
+    if (activeMuteWindows.length > 0) {
+      refreshLyricStatusBadgeForActiveWindows();
     } else if (currentPlayingTrack && !isEpisodeUri(currentPlayingTrack.uri) && !isRssEpisodeUri(currentPlayingTrack.uri)) {
       currentSyncedTrackUri = null;
       loadSyncedLyricsForTrack(currentPlayingTrack);
     }
   }
-  setStatus(lyricMuteEnabled ? "Lyric Mute enabled (LRCLIB synced lines)" : "Lyric Mute disabled");
+  setStatus(lyricMuteEnabled ? "Lyric Mute enabled (exact word timestamps)" : "Lyric Mute disabled");
 }

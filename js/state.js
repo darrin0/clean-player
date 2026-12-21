@@ -5,6 +5,7 @@
 const CLIENT_ID = "4e43e68547654acb88ecb26145d83b46";
 const RSS_PROXY_URL = "https://clean-play-rss.tvstandselect.workers.dev";
 const SHARED_MUTES_API_URL = "/api/mutes";
+const SCAN_CLIP_API_URL = "/api/scan-clip";
 const REDIRECT_URI = window.location.origin + window.location.pathname;
 const SCOPES = [
   "streaming",
@@ -23,6 +24,7 @@ const RECENT_STORAGE_KEY = "clean_player_recent_tracks_v1";
 const CACHED_PLAYLISTS_KEY = "clean_player_cached_playlists_v1";
 const SKIN_STORAGE_KEY = "clean_player_skin_v1";
 const LYRIC_MUTE_STORAGE_KEY = "clean_player_lyric_mute_v1";
+const AUTO_SCAN_STORAGE_KEY = "clean_player_auto_scan_v1";
 const RSS_FEEDS_STORAGE_KEY = "clean_player_rss_feeds_v1";
 const RSS_RESUME_STORAGE_KEY = "clean_player_rss_resume_v1";
 const PODCAST_SPEED_STORAGE_KEY = "clean_player_podcast_speed_v1";
@@ -78,6 +80,7 @@ let isPaused = true;
 let isMuted = false;
 let userVolume = loadUserVolumeFromStorage();
 let lyricMuteEnabled = loadLyricMuteSettingFromStorage();
+let autoScanEnabled = loadAutoScanSettingFromStorage();
 let lyricAutoMutedActive = false;
 let currentSyncedTrackUri = null;
 let syncedLyricLines = [];
@@ -167,6 +170,21 @@ function loadLyricMuteSettingFromStorage() {
 function saveLyricMuteSettingToStorage(val) {
   try {
     localStorage.setItem(LYRIC_MUTE_STORAGE_KEY, String(Boolean(val)));
+  } catch (e) {}
+}
+
+function loadAutoScanSettingFromStorage() {
+  try {
+    const raw = localStorage.getItem(AUTO_SCAN_STORAGE_KEY);
+    return raw === null ? true : raw === "true";
+  } catch (e) {
+    return true;
+  }
+}
+
+function saveAutoScanSettingToStorage(val) {
+  try {
+    localStorage.setItem(AUTO_SCAN_STORAGE_KEY, String(Boolean(val)));
   } catch (e) {}
 }
 

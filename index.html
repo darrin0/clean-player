@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#111214" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=14" />
+  <link rel="stylesheet" href="./styles.css?v=15" />
   <title>Clean Play</title>
 </head>
 <body data-skin="dark">
@@ -300,7 +300,7 @@
           <div id="track-name" class="now-title">Select a playlist, song, podcast, or station</div>
           <div class="now-artist-line">
             <div id="track-artist" class="now-artist">—</div>
-            <span id="lyric-status-badge" class="lyric-badge" style="display:none;"></span>
+            <span id="lyric-status-badge" class="lyric-badge" style="display:none;" role="button" tabindex="0" title="Open Profanity Filter &amp; Auto-Scan"></span>
           </div>
         </div>
         <button id="now-details-btn" class="secondary now-details-btn">Details</button>
@@ -323,7 +323,6 @@
       <div class="utility-row">
         <button id="shuffle-btn" class="secondary">Shuffle: Off</button>
         <button id="repeat-btn" class="secondary">Repeat: Off</button>
-        <button id="lyric-mute-btn" class="active-toggle">Lyric Mute: On</button>
         <button id="auto-extend-btn" class="active-toggle">Auto-Mix: On</button>
         <button id="speed-btn" class="secondary" style="display:none;">Speed: 1.0x</button>
       </div>
@@ -364,12 +363,13 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./js/state.js?v=14"></script>
-  <script src="./js/auth.js?v=14"></script>
-  <script src="./js/lyrics.js?v=14"></script>
-  <script src="./js/genre.js?v=14"></script>
-  <script src="./js/rss.js?v=14"></script>
-  <script src="./js/spotify.js?v=14"></script>
-  <script src="./js/app.js?v=14"></script>
+  <script src="./js/state.js?v=15"></script>
+  <script src="./js/auth.js?v=15"></script>
+  <script src="./js/lyrics.js?v=15"></script>
+  <script src="./js/autoscan.js?v=15"></script>
+  <script src="./js/genre.js?v=15"></script>
+  <script src="./js/rss.js?v=15"></script>
+  <script src="./js/spotify.js?v=15"></script>
+  <script src="./js/app.js?v=15"></script>
 </body>
 </html>

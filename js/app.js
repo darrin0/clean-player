@@ -216,10 +216,12 @@ seekSlider.addEventListener("change", async () => {
 document.getElementById("seek-back-10-btn").onclick = () => stepSeekBySeconds(-10);
 document.getElementById("seek-fwd-10-btn").onclick = () => stepSeekBySeconds(10);
 document.getElementById("speed-btn").onclick = cyclePodcastSpeed;
-document.getElementById("lyric-mute-btn").onclick = toggleLyricMute;
 document.getElementById("toggle-next3-btn").onclick = toggleNext3Box;
 document.getElementById("now-details-btn").onclick = () => {
-  if (currentPlayingTrack) openSongDetails(currentPlayingTrack);
+  openSongDetails(currentPlayingTrack);
+};
+document.getElementById("lyric-status-badge").onclick = () => {
+  openSongDetails(currentPlayingTrack);
 };
 
 document.getElementById("login-btn").onclick = redirectToSpotifyAuth;

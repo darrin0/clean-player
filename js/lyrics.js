@@ -297,6 +297,12 @@ function refreshLyricStatusBadgeForActiveWindows() {
       `${label} (${activeMuteWindows.length})${suffix}`,
       isUsingRemoteSpeaker() && remoteVolumeUnsupported ? "warn" : "armed"
     );
+  } else if (typeof autoScanPlanMode !== "undefined" && autoScanPlanMode === "full" && autoScanEnabled) {
+    if (typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive) {
+      setLyricStatusBadge("Auto-Scan: Full Song", "armed");
+    } else {
+      setLyricStatusBadge("No Lyrics • Auto-Scan", "warn");
+    }
   } else if (syncedLyricLines.length > 0) {
     setLyricStatusBadge("Lyrics: Clean", "armed");
   }
@@ -304,14 +310,29 @@ function refreshLyricStatusBadgeForActiveWindows() {
 
 function updateLyricMuteButton() {
   const btn = document.getElementById("lyric-mute-btn");
-  if (!btn) return;
-  btn.textContent = lyricMuteEnabled ? "Lyric Mute: On" : "Lyric Mute: Off";
-  btn.className = lyricMuteEnabled ? "active-toggle" : "secondary";
+  if (btn) {
+    btn.textContent = lyricMuteEnabled ? "Lyric Mute: On" : "Lyric Mute: Off";
+    btn.className = lyricMuteEnabled ? "active-toggle" : "secondary";
+  }
   if (!lyricMuteEnabled) {
     setLyricStatusBadge("Lyrics: Off");
   } else {
     refreshLyricStatusBadgeForActiveWindows();
   }
+  if (typeof renderDetailsFilterControls === "function" && document.getElementById("details-filter-controls")) {
+    renderDetailsFilterControls();
+  }
+}
+
+function buildAutoScanTargetsFromWindows(windows) {
+  return (windows || [])
+    .filter((w) => w && !w.calibrated)
+    .map((w, idx) => ({
+      id: w.id || `tgt_${idx}`,
+      startMs: Math.max(0, w.startMs - 2500),
+      endMs: w.endMs + 2500,
+      promptHint: w.lineText || w.word || "",
+    }));
 }
 
 // --- Official Clean / Radio Edit Resolver (Option 3) ---
@@ -664,11 +685,13 @@ async function loadSyncedLyricsForTrack(track) {
   activeMuteWindows = [];
 
   if (isEpisodeUri(track.uri) || isRssEpisodeUri(track.uri)) {
+    if (typeof configureAutoScanForTrack === "function") configureAutoScanForTrack(null, "idle");
     setLyricStatusBadge("");
     return;
   }
 
   const full = trackLookupByUri.get(track.uri) || track;
+  if (typeof configureAutoScanForTrack === "function") configureAutoScanForTrack(full, "idle");
 
   if (!lyricMuteEnabled) {
     setLyricStatusBadge("Lyrics: Off");
@@ -734,6 +757,9 @@ async function loadSyncedLyricsForTrack(track) {
       const sourceLabel = sharedRecord ? "shared" : (activeRecord.calibrated ? "exact" : "saved");
       setStatus(`Loaded ${activeMuteWindows.length} ${sourceLabel} mute timestamp(s) for "${full.name || "song"}"`);
       if (!activeRecord.calibrated) {
+        if (typeof configureAutoScanForTrack === "function") {
+          configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(activeMuteWindows));
+        }
         findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
           if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
             swapCurrentTrackToCleanEdit(full, cleanEdit);
@@ -783,7 +809,11 @@ async function loadSyncedLyricsForTrack(track) {
       } else if (extractedWindows.length > 0) {
         activeMuteWindows = extractedWindows;
         // Persist the computed word-level timestamps so future plays load them immediately
-        saveWordMuteRecordForTrack(full, extractedWindows, extractedWindows.every((w) => w.calibrated));
+        const allCalibrated = extractedWindows.every((w) => w.calibrated);
+        saveWordMuteRecordForTrack(full, extractedWindows, allCalibrated);
+        if (!allCalibrated && typeof configureAutoScanForTrack === "function") {
+          configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(extractedWindows));
+        }
         refreshLyricStatusBadgeForActiveWindows();
         setStatus(`Word mute armed (${extractedWindows.length}) — checking for official Clean Edit...`);
 
@@ -797,13 +827,27 @@ async function loadSyncedLyricsForTrack(track) {
       }
     } else if (activeRecord && Array.isArray(activeRecord.windows) && activeRecord.windows.length > 0) {
       activeMuteWindows = activeRecord.windows.slice();
+      if (!activeRecord.calibrated && typeof configureAutoScanForTrack === "function") {
+        configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(activeMuteWindows));
+      }
       refreshLyricStatusBadgeForActiveWindows();
     } else {
-      setLyricStatusBadge(lyricMuteEnabled ? "Lyrics: Unavailable" : "Lyrics: Off");
+      // LRCLIB does not have synced lyrics — arm Auto-Scan to listen through the entire song
+      if (autoScanEnabled && typeof configureAutoScanForTrack === "function") {
+        configureAutoScanForTrack(full, "full");
+        refreshLyricStatusBadgeForActiveWindows();
+      } else {
+        setLyricStatusBadge(lyricMuteEnabled ? "Lyrics: Unavailable" : "Lyrics: Off");
+      }
     }
   } catch (e) {
     if (currentSyncedTrackUri === track.uri) {
-      setLyricStatusBadge(lyricMuteEnabled ? "Lyrics: Unavailable" : "Lyrics: Off");
+      if (autoScanEnabled && typeof configureAutoScanForTrack === "function") {
+        configureAutoScanForTrack(full, "full");
+        refreshLyricStatusBadgeForActiveWindows();
+      } else {
+        setLyricStatusBadge(lyricMuteEnabled ? "Lyrics: Unavailable" : "Lyrics: Off");
+      }
     }
   }
 }

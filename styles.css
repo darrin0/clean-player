@@ -799,6 +799,72 @@ svg.icon-sm {
   font-size: 0.7rem;
 }
 
+.filter-controls-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.filter-toggle-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.filter-toggle-row button {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 0.78rem;
+}
+
+.autoscan-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.autoscan-status-row button {
+  padding: 4px 10px;
+  font-size: 0.74rem;
+}
+
+.autoscan-status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.autoscan-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: inline-block;
+}
+
+.autoscan-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.autoscan-btn-row button {
+  flex: 1 1 120px;
+  padding: 6px 10px;
+  font-size: 0.76rem;
+}
+
+#lyric-status-badge {
+  cursor: pointer;
+}
+
 /* =========================================================
    Fixed Bottom Player Deck
    Top-to-bottom order:

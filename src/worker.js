@@ -1,12 +1,38 @@
 // =========================================================
 // Clean Play Worker — Shared Exact Swear-Word Mute Store (D1)
-// Serves static PWA assets and /api/mutes shared timestamp API
+// + Workers AI Audio Clip Scanner (/api/scan-clip)
 // =========================================================
 
 const MAX_BODY_BYTES = 32768;
+const MAX_AUDIO_BODY_BYTES = 1600000; // ~1.6 MB cap (supports up to ~16s of 16kHz mono WAV in base64)
 const MAX_WINDOWS_PER_SONG = 60;
 const MAX_SINGLE_WINDOW_MS = 10000;
 const MERGE_OVERLAP_GAP_MS = 150;
+
+// Mirrors BLOCKED_WORD_PATTERNS in js/state.js so scanned transcripts catch the exact same profanity
+const BLOCKED_WORD_PATTERNS = [
+  /\bmotherf[\*u@]ck(?:er|ers|ing|in|ed|s)?\b/i,
+  /\bf[\*u@]ck(?:er|ers|ing|in|ed|s|wit|tard)?\b/i,
+  /\bbullsh[\*i1]t(?:ting|ter|ters|ted|s)?\b/i,
+  /\bsh[\*i1]t(?:ty|tier|tiest|ting|ted|head|heads|hole|holes|s)?\b/i,
+  /\bb[\*i1]tch(?:es|ing|in|ed|y|ier|iest)?\b/i,
+  /\bassh[\*o0]le(?:s)?\b/i,
+  /\b(?:bad|dumb|jack|smart|kick|half-?)?ass(?:es)?\b/i,
+  /\b(?:god)?damn(?:ed|it|ing)?\b/i,
+  /\bpiss(?:ed|ing|y)?\b/i,
+  /\bdouche(?:bag|bags)?\b/i,
+  /\bnigg(?:er|ers|a|as)\b/i,
+  /\bbastard(?:s)?\b/i,
+  /\bslut(?:s|ty|tier)?\b/i,
+  /\bwhore(?:s|d|ing)?\b/i,
+  /\bdick(?:s|head|heads|wad)?\b/i,
+  /\bcock(?:s|sucker|suckers)?\b/i,
+  /\bpuss(?:y|ies)\b/i,
+  /\bc[\*u@]nt(?:s)?\b/i,
+  /\btwat(?:s)?\b/i,
+  /\bfagg?ot(?:s|ry)?\b/i,
+  /\bfag(?:s)?\b/i,
+];
 
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -29,6 +55,26 @@ function normalizeSongKey(rawKey) {
     .slice(0, 180);
   if (!cleaned || cleaned.length < 3) return "";
   return cleaned;
+}
+
+function findBlockedMatches(text) {
+  const str = String(text || "");
+  const hits = [];
+  for (const rx of BLOCKED_WORD_PATTERNS) {
+    const gRx = new RegExp(rx.source, "gi");
+    let m;
+    while ((m = gRx.exec(str)) !== null) {
+      hits.push({ word: m[0], index: m.index, length: m[0].length });
+    }
+  }
+  hits.sort((a, b) => a.index - b.index);
+  const deduped = [];
+  for (const h of hits) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && h.index < prev.index + prev.length) continue;
+    deduped.push(h);
+  }
+  return deduped;
 }
 
 // Validate, sanitize, sort, and deduplicate overlapping mute windows
@@ -101,6 +147,113 @@ function rowToRecord(row) {
   };
 }
 
+async function readBoundedText(request, maxBytes) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+// Extract swear-word millisecond windows from Whisper's word/segment timestamps
+function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs) {
+  const hits = [];
+  const baseMs = Math.max(0, Math.round(Number(clipStartMs) || 0));
+  const durMs = Math.max(1000, Math.round(Number(clipDurationMs) || 10000));
+
+  const addWordHit = (wordText, relStartSec, relEndSec, contextLine) => {
+    const matches = findBlockedMatches(wordText);
+    if (!matches.length) return;
+    const rawStart = Math.max(0, Math.round((Number(relStartSec) || 0) * 1000));
+    const rawEnd = Math.max(rawStart + 220, Math.round((Number(relEndSec) || (rawStart / 1000 + 0.45)) * 1000));
+    // Pad tightly around the detected word so syllables aren't clipped
+    const startMs = Math.max(0, baseMs + rawStart - 140);
+    const endMs = Math.min(baseMs + durMs + 300, baseMs + rawEnd + 140);
+    hits.push({
+      id: `ai_${startMs}_${endMs}`,
+      word: matches[0].word,
+      startMs,
+      endMs: Math.max(startMs + 420, endMs),
+      lineText: String(contextLine || wordText || "").trim().slice(0, 140),
+      calibrated: true,
+    });
+  };
+
+  // 1. Check top-level words array if provided
+  if (Array.isArray(aiRes?.words) && aiRes.words.length > 0) {
+    for (const w of aiRes.words) {
+      if (!w) continue;
+      addWordHit(w.word || w.text || "", w.start, w.end, aiRes.text || "");
+    }
+  }
+
+  // 2. Check segments (with inner words[] when present, or tight proportional timing inside short segments)
+  if (hits.length === 0 && Array.isArray(aiRes?.segments) && aiRes.segments.length > 0) {
+    for (const seg of aiRes.segments) {
+      if (!seg) continue;
+      const segText = String(seg.text || "").trim();
+      if (!segText) continue;
+
+      if (Array.isArray(seg.words) && seg.words.length > 0) {
+        for (const w of seg.words) {
+          if (!w) continue;
+          addWordHit(w.word || w.text || "", w.start, w.end, segText);
+        }
+        continue;
+      }
+
+      const matches = findBlockedMatches(segText);
+      if (!matches.length) continue;
+      const segStartSec = Math.max(0, Number(seg.start) || 0);
+      const segEndSec = Math.max(segStartSec + 0.4, Number(seg.end) || (segStartSec + 2.5));
+      const segDurSec = Math.min(6.0, segEndSec - segStartSec);
+      const totalLen = Math.max(1, segText.length);
+
+      for (const m of matches) {
+        const startRatio = m.index / totalLen;
+        const endRatio = (m.index + m.length) / totalLen;
+        const relStart = segStartSec + segDurSec * startRatio;
+        const relEnd = Math.max(relStart + 0.32, segStartSec + segDurSec * endRatio);
+        addWordHit(m.word, relStart, relEnd, segText);
+      }
+    }
+  }
+
+  // 3. Fallback if only top-level text was returned
+  if (hits.length === 0 && typeof aiRes?.text === "string" && aiRes.text.trim()) {
+    const fullText = aiRes.text.trim();
+    const matches = findBlockedMatches(fullText);
+    const totalLen = Math.max(1, fullText.length);
+    for (const m of matches) {
+      const centerRatio = (m.index + m.length * 0.5) / totalLen;
+      const centerSec = (durMs / 1000) * centerRatio;
+      addWordHit(m.word, Math.max(0, centerSec - 0.3), centerSec + 0.3, fullText);
+    }
+  }
+
+  return sanitizeAndDedupeWindows(hits, true);
+}
+
 async function handleGetMute(url, env) {
   const songKey = normalizeSongKey(url.searchParams.get("key"));
   if (!songKey) {
@@ -130,34 +283,6 @@ async function handleGetStats(env) {
     totalSongs: Number(stats?.totalSongs) || 0,
     calibratedSongs: Number(stats?.calibratedSongs) || 0,
   });
-}
-
-async function readBoundedText(request, maxBytes) {
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) {
-    merged.set(c, offset);
-    offset += c.byteLength;
-  }
-  return new TextDecoder().decode(merged);
 }
 
 async function handlePostMute(request, env) {
@@ -190,7 +315,7 @@ async function handlePostMute(request, env) {
   const windows = sanitizeAndDedupeWindows(body?.windows, incomingCalibrated);
   const calibratedFlag = incomingCalibrated || windows.some((w) => w.calibrated) ? 1 : 0;
 
-  // Check existing row so uncalibrated auto-LRC estimates never overwrite human-calibrated timing
+  // Check existing row so uncalibrated auto-LRC estimates never overwrite human/AI-calibrated timing
   const existing = await env.DB.prepare(
     "SELECT song_key, track_name, artist, uri, calibrated, windows_json, updated_at, revision FROM song_mutes WHERE song_key = ?"
   )
@@ -206,7 +331,6 @@ async function handlePostMute(request, env) {
     });
   }
 
-  // Avoid storing empty uncalibrated records
   if (!existing && windows.length === 0 && calibratedFlag === 0) {
     return jsonResponse({ ok: true, skipped: true, reason: "Nothing to store", record: null });
   }
@@ -255,6 +379,69 @@ async function handlePostMute(request, env) {
   });
 }
 
+async function handleScanClip(request, env) {
+  if (!env.AI) {
+    console.error(JSON.stringify({ event: "missing_ai_binding" }));
+    return jsonResponse({ ok: false, error: "Workers AI binding not configured" }, 503);
+  }
+
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > MAX_AUDIO_BODY_BYTES) {
+    return jsonResponse({ ok: false, error: "Audio clip too large" }, 413);
+  }
+
+  const rawText = await readBoundedText(request, MAX_AUDIO_BODY_BYTES);
+  if (rawText === null) {
+    return jsonResponse({ ok: false, error: "Audio clip too large" }, 413);
+  }
+
+  let body;
+  try {
+    body = JSON.parse(rawText);
+  } catch {
+    return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+  }
+
+  const audioBase64 = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
+  if (!audioBase64 || audioBase64.length < 200) {
+    return jsonResponse({ ok: false, error: "Missing audioBase64" }, 400);
+  }
+
+  const clipStartMs = Math.max(0, Math.round(Number(body?.clipStartMs) || 0));
+  const clipDurationMs = Math.min(20000, Math.max(1000, Math.round(Number(body?.clipDurationMs) || 10000)));
+  const promptHint = String(body?.promptHint || "").trim().slice(0, 180);
+
+  const aiInput = {
+    audio: audioBase64,
+    task: "transcribe",
+    language: "en",
+    vad_filter: false,
+    condition_on_previous_text: false,
+  };
+  if (promptHint) {
+    aiInput.initial_prompt = promptHint;
+  }
+
+  const aiRes = await env.AI.run("@cf/openai/whisper-large-v3-turbo", aiInput);
+  const hits = extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs);
+
+  console.log(
+    JSON.stringify({
+      event: "audio_clip_scanned",
+      clipStartMs,
+      clipDurationMs,
+      wordCount: Number(aiRes?.word_count) || 0,
+      hitsFound: hits.length,
+    })
+  );
+
+  return jsonResponse({
+    ok: true,
+    transcript: String(aiRes?.text || "").trim().slice(0, 400),
+    hits,
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -271,12 +458,16 @@ export default {
         });
       }
 
-      if (!env.DB) {
-        console.error(JSON.stringify({ event: "missing_d1_binding", path: url.pathname }));
-        return jsonResponse({ ok: false, error: "Shared database not configured" }, 503);
-      }
-
       try {
+        if (url.pathname === "/api/scan-clip" && request.method === "POST") {
+          return await handleScanClip(request, env);
+        }
+
+        if (!env.DB) {
+          console.error(JSON.stringify({ event: "missing_d1_binding", path: url.pathname }));
+          return jsonResponse({ ok: false, error: "Shared database not configured" }, 503);
+        }
+
         if (url.pathname === "/api/mutes" && request.method === "GET") {
           return await handleGetMute(url, env);
         }

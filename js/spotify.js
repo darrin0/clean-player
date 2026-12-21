@@ -1245,9 +1245,78 @@ function renderDetailsMuteCues(track) {
   });
 }
 
+// Render Profanity Filter (Lyric Mute) & Auto-Scan controls neatly inside the Details modal
+function renderDetailsFilterControls() {
+  const host = document.getElementById("details-filter-controls");
+  if (!host) return;
+
+  const scanInfo = typeof getAutoScanStateSummary === "function"
+    ? getAutoScanStateSummary()
+    : { active: false, label: "Auto-Scan", detail: "" };
+  const canTabAudio = typeof isTabAudioCaptureSupported === "function" && isTabAudioCaptureSupported();
+
+  let captureHtml = "";
+  if (autoScanEnabled) {
+    if (scanInfo.active) {
+      captureHtml = `
+        <div class="autoscan-status-row">
+          <div class="autoscan-status-label"><span class="autoscan-live-dot"></span>${escapeHtml(scanInfo.label)}</div>
+          <button type="button" id="autoscan-stop-btn" class="secondary">Stop</button>
+        </div>
+        <div class="status" style="margin-top:4px;">${escapeHtml(scanInfo.detail)}</div>
+      `;
+    } else {
+      captureHtml = `
+        <div class="status" style="margin-top:8px;">${escapeHtml(scanInfo.detail)}</div>
+        <div class="autoscan-btn-row">
+          ${canTabAudio ? `<button type="button" id="autoscan-tab-btn" class="secondary">Connect Tab Audio</button>` : ""}
+          <button type="button" id="autoscan-mic-btn" class="secondary">${canTabAudio ? "Connect Mic" : "Connect Mic for Auto-Scan"}</button>
+        </div>
+      `;
+    }
+  }
+
+  host.innerHTML = `
+    <div class="filter-controls-box">
+      <div class="detail-key" style="margin-bottom:8px;">Profanity Filter &amp; Auto-Scan</div>
+      <div class="filter-toggle-row">
+        <button type="button" id="details-lyric-mute-btn" class="${lyricMuteEnabled ? "active-toggle" : "secondary"}">${lyricMuteEnabled ? "Lyric Mute: On" : "Lyric Mute: Off"}</button>
+        <button type="button" id="details-auto-scan-btn" class="${autoScanEnabled ? "active-toggle" : "secondary"}">${autoScanEnabled ? "Auto-Scan: On" : "Auto-Scan: Off"}</button>
+      </div>
+      ${captureHtml}
+    </div>
+  `;
+
+  const lyricBtn = document.getElementById("details-lyric-mute-btn");
+  if (lyricBtn) lyricBtn.onclick = () => toggleLyricMute();
+
+  const scanBtn = document.getElementById("details-auto-scan-btn");
+  if (scanBtn) scanBtn.onclick = () => toggleAutoScan();
+
+  const tabBtn = document.getElementById("autoscan-tab-btn");
+  if (tabBtn) tabBtn.onclick = () => startAutoScanCapture("tab");
+
+  const micBtn = document.getElementById("autoscan-mic-btn");
+  if (micBtn) micBtn.onclick = () => startAutoScanCapture("mic");
+
+  const stopBtn = document.getElementById("autoscan-stop-btn");
+  if (stopBtn) stopBtn.onclick = () => stopAutoScanCapture(false);
+}
+
 // --- Modals: Song Details, Create / Rename / Delete Playlist ---
 function openSongDetails(track) {
-  if (!track) return;
+  const bodyEl = document.getElementById("details-body");
+
+  if (!track) {
+    bodyEl.innerHTML = `
+      <div id="details-filter-controls" style="margin-bottom:12px;"></div>
+      <div class="status">Play a song to view track details, add to a playlist, or fine-tune exact mute timestamps.</div>
+    `;
+    renderDetailsFilterControls();
+    document.getElementById("details-modal").style.display = "flex";
+    return;
+  }
+
   const full = trackLookupByUri.get(track.uri) || track;
   const isEp = isEpisodeUri(full.uri) || isRssEpisodeUri(full.uri);
   const artists = (full.artists || []).map((a) => a.name).join(", ") || "—";
@@ -1268,13 +1337,13 @@ function openSongDetails(track) {
     ["URI", uriLabel],
   ];
 
-  const bodyEl = document.getElementById("details-body");
   const addActionHtml = !isEp && full.uri
     ? `<div style="margin-bottom:12px;">
          <button type="button" id="details-add-to-playlist-btn" style="width:100%;">+ Add to Playlist</button>
        </div>
+       <div id="details-filter-controls" style="margin-bottom:12px;"></div>
        <div id="details-mute-cues" style="margin-bottom:12px;"></div>`
-    : "";
+    : `<div id="details-filter-controls" style="margin-bottom:12px;"></div>`;
 
   bodyEl.innerHTML = addActionHtml + rows
     .map(
@@ -1294,6 +1363,7 @@ function openSongDetails(track) {
     };
   }
 
+  renderDetailsFilterControls();
   if (!isEp && full.uri) {
     renderDetailsMuteCues(full);
   }

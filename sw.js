@@ -1,17 +1,17 @@
 // Cache identifier and core static assets that make up the offline app shell
-const CACHE_NAME = "clean-player-shell-v13";
+const CACHE_NAME = "clean-player-shell-v14";
 const APP_SHELL_URLS = [
   "./",
   "./index.html",
-  "./styles.css?v=13",
+  "./styles.css?v=14",
   "./manifest.json",
-  "./js/state.js?v=13",
-  "./js/auth.js?v=13",
-  "./js/lyrics.js?v=13",
-  "./js/genre.js?v=13",
-  "./js/rss.js?v=13",
-  "./js/spotify.js?v=13",
-  "./js/app.js?v=13"
+  "./js/state.js?v=14",
+  "./js/auth.js?v=14",
+  "./js/lyrics.js?v=14",
+  "./js/genre.js?v=14",
+  "./js/rss.js?v=14",
+  "./js/spotify.js?v=14",
+  "./js/app.js?v=14"
 ];
 
 // Install phase: precache the app shell and activate the new worker immediately
@@ -43,9 +43,10 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
 
-  // Let Spotify API, auth, lyrics, RSS proxies, and Web Playback SDK bypass service worker caching
+  // Let same-origin /api/*, Spotify API, auth, lyrics, RSS proxies, and Web Playback SDK bypass service worker caching
   if (
     url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/") ||
     url.hostname.includes("spotify.com") ||
     url.hostname.includes("scdn.co")
   ) {

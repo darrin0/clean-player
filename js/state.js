@@ -4,6 +4,7 @@
 
 const CLIENT_ID = "4e43e68547654acb88ecb26145d83b46";
 const RSS_PROXY_URL = "https://clean-play-rss.tvstandselect.workers.dev";
+const SHARED_MUTES_API_URL = "/api/mutes";
 const REDIRECT_URI = window.location.origin + window.location.pathname;
 const SCOPES = [
   "streaming",

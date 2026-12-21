@@ -33,14 +33,128 @@ function loadStoredWordMutes() {
 }
 
 function persistStoredWordMutes() {
+  // No artificial song limit — keep all songs locally, and only trim oldest if browser storage is actually full
   try {
-    const entries = Object.entries(storedWordMutes);
-    if (entries.length > 250) {
-      entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
-      storedWordMutes = Object.fromEntries(entries.slice(0, 250));
-    }
     localStorage.setItem(WORD_MUTES_STORAGE_KEY, JSON.stringify(storedWordMutes));
+    return;
   } catch (e) {}
+
+  try {
+    let entries = Object.entries(storedWordMutes).sort(
+      (a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0)
+    );
+    while (entries.length > 50) {
+      const keepCount = Math.max(50, Math.floor(entries.length * 0.85));
+      entries = entries.slice(0, keepCount);
+      storedWordMutes = Object.fromEntries(entries);
+      try {
+        localStorage.setItem(WORD_MUTES_STORAGE_KEY, JSON.stringify(storedWordMutes));
+        return;
+      } catch (e2) {}
+    }
+  } catch (e3) {}
+}
+
+// Validate, sort, and merge overlapping/duplicate windows so repeated marks never create duplicate cues
+function dedupeAndSortMuteWindows(windows, defaultCalibrated = false) {
+  const valid = (windows || [])
+    .filter((w) => w && Number.isFinite(Number(w.startMs)) && Number.isFinite(Number(w.endMs)) && Number(w.endMs) > Number(w.startMs))
+    .map((w, idx) => {
+      const startMs = Math.max(0, Math.round(Number(w.startMs)));
+      const endMs = Math.min(startMs + 10000, Math.max(startMs + 250, Math.round(Number(w.endMs))));
+      return {
+        id: w.id || `w_${startMs}_${endMs}_${idx}`,
+        word: String(w.word || "swear").trim().slice(0, 32) || "swear",
+        startMs,
+        endMs,
+        lineText: String(w.lineText || "").trim().slice(0, 140),
+        calibrated: Boolean(w.calibrated || defaultCalibrated)
+      };
+    })
+    .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+
+  const merged = [];
+  for (const w of valid) {
+    const prev = merged[merged.length - 1];
+    if (prev && w.startMs <= prev.endMs + 150) {
+      prev.endMs = Math.min(prev.startMs + 10000, Math.max(prev.endMs, w.endMs));
+      prev.calibrated = Boolean(prev.calibrated || w.calibrated);
+      if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
+        prev.word = prev.word === "swear"
+          ? w.word
+          : `${prev.word}, ${w.word}`.slice(0, 32);
+      }
+      if (!prev.lineText && w.lineText) {
+        prev.lineText = w.lineText;
+      }
+    } else {
+      merged.push(w);
+    }
+  }
+  return merged;
+}
+
+// --- Shared Cloudflare D1 Sync (so all Clean Play users benefit from saved timestamps) ---
+async function fetchSharedMuteRecord(songKey) {
+  if (!songKey || !navigator.onLine || typeof SHARED_MUTES_API_URL !== "string") return null;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+  try {
+    const res = await fetch(`${SHARED_MUTES_API_URL}?key=${encodeURIComponent(songKey)}`, {
+      cache: "no-store",
+      signal: controller ? controller.signal : undefined
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.ok || !data.found || !data.record) return null;
+    return data.record;
+  } catch (e) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function pushSharedMuteRecord(songKey, record) {
+  if (!songKey || !record || !navigator.onLine || typeof SHARED_MUTES_API_URL !== "string") return null;
+  try {
+    const res = await fetch(SHARED_MUTES_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        songKey,
+        trackName: record.trackName || "Untitled",
+        artist: record.artist || "",
+        uri: record.uri || "",
+        calibrated: Boolean(record.calibrated),
+        windows: record.windows || []
+      })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && data.ok && data.record) {
+      // Align local cache with canonical server record (e.g., revision & server-deduped windows)
+      const canonical = {
+        trackName: data.record.trackName || record.trackName,
+        artist: data.record.artist || record.artist,
+        uri: data.record.uri || record.uri,
+        calibrated: Boolean(data.record.calibrated),
+        updatedAt: Number(data.record.updatedAt) || Date.now(),
+        revision: Number(data.record.revision) || 1,
+        windows: dedupeAndSortMuteWindows(data.record.windows, Boolean(data.record.calibrated))
+      };
+      storedWordMutes[songKey] = canonical;
+      persistStoredWordMutes();
+      if (currentPlayingTrack && getWordMuteSongKey(currentPlayingTrack) === songKey) {
+        activeMuteWindows = canonical.windows.slice();
+        refreshLyricStatusBadgeForActiveWindows();
+      }
+      return canonical;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function normalizeComparableText(str) {
@@ -75,37 +189,40 @@ function getStoredMuteRecordForTrack(track) {
   return { key, record: null };
 }
 
-function saveWordMuteRecordForTrack(track, windows, calibrated = false) {
+function saveWordMuteRecordForTrack(track, windows, calibrated = false, opts = {}) {
   if (!track) return;
   const full = (track.uri && trackLookupByUri.get(track.uri)) || track;
   const key = getWordMuteSongKey(full);
   if (!key) return;
 
-  const cleanedWindows = (windows || [])
-    .filter((w) => w && Number.isFinite(w.startMs) && Number.isFinite(w.endMs) && w.endMs > w.startMs)
-    .map((w, idx) => ({
-      id: w.id || `w_${Date.now()}_${idx}`,
-      word: String(w.word || "swear").slice(0, 24),
-      startMs: Math.max(0, Math.round(w.startMs)),
-      endMs: Math.max(200, Math.round(w.endMs)),
-      lineText: String(w.lineText || "").slice(0, 140),
-      calibrated: Boolean(w.calibrated || calibrated)
-    }))
-    .sort((a, b) => a.startMs - b.startMs);
+  const cleanedWindows = dedupeAndSortMuteWindows(windows, calibrated);
 
-  storedWordMutes[key] = {
+  // Prevent duplicate entries under both legacy URI key and canonical song::artist key
+  if (full.uri && full.uri !== key && storedWordMutes[full.uri]) {
+    delete storedWordMutes[full.uri];
+  }
+
+  const prev = storedWordMutes[key];
+  const nextRecord = {
     trackName: full.name || "Untitled",
     artist: full.artists?.[0]?.name || "",
-    uri: full.uri || "",
+    uri: full.uri || prev?.uri || "",
     calibrated: Boolean(calibrated || cleanedWindows.some((w) => w.calibrated)),
-    updatedAt: Date.now(),
+    updatedAt: Number(opts.updatedAt) || Date.now(),
+    revision: Number(opts.revision) || (Number(prev?.revision) || 0),
     windows: cleanedWindows
   };
+
+  storedWordMutes[key] = nextRecord;
   persistStoredWordMutes();
 
   if (currentPlayingTrack && getWordMuteSongKey(currentPlayingTrack) === key) {
     activeMuteWindows = cleanedWindows.slice();
     refreshLyricStatusBadgeForActiveWindows();
+  }
+
+  if (!opts.skipCloudSync) {
+    pushSharedMuteRecord(key, nextRecord);
   }
 }
 
@@ -538,7 +655,7 @@ async function queryLrclibSearch(trackName, artistName, durationSec) {
   return withSynced[0].syncedLyrics;
 }
 
-// Load stored exact word-mute cues first; otherwise extract from LRCLIB, store them, and check for Official Clean Edit
+// Load local cached cues immediately, check shared Cloudflare D1 database, then fall back to LRCLIB
 async function loadSyncedLyricsForTrack(track) {
   if (!track || !track.uri) return;
   if (currentSyncedTrackUri === track.uri) return;
@@ -563,16 +680,60 @@ async function loadSyncedLyricsForTrack(track) {
     return;
   }
 
-  // 1. Check stored per-song mute timestamps FIRST (instant & works offline on repeat plays!)
-  const { record } = getStoredMuteRecordForTrack(full);
-  if (record && Array.isArray(record.windows)) {
-    if (record.windows.length > 0) {
-      activeMuteWindows = record.windows.slice();
+  // 1. Arm local cached timestamps immediately (zero delay & works offline!)
+  const { key: songKey, record: localRecord } = getStoredMuteRecordForTrack(full);
+  let activeRecord = localRecord || null;
+  if (activeRecord && Array.isArray(activeRecord.windows)) {
+    if (activeRecord.windows.length > 0) {
+      activeMuteWindows = dedupeAndSortMuteWindows(activeRecord.windows, Boolean(activeRecord.calibrated));
       refreshLyricStatusBadgeForActiveWindows();
-      const label = record.calibrated ? "exact" : "saved";
-      setStatus(`Loaded ${activeMuteWindows.length} ${label} mute timestamp(s) for "${full.name || "song"}"`);
-      // If cues were auto-extracted (not manually calibrated), still check for an official Clean Edit in the background
-      if (!record.calibrated && navigator.onLine) {
+    } else if (activeRecord.calibrated) {
+      activeMuteWindows = [];
+      setLyricStatusBadge("Lyrics: Clean", "armed");
+    }
+  }
+
+  if (!navigator.onLine) {
+    if (!activeRecord) {
+      setLyricStatusBadge("Lyrics: Offline");
+    }
+    return;
+  }
+
+  // 2. Check the shared Cloudflare D1 database so all users benefit from everyone's saved timestamps
+  if (!activeRecord) {
+    setLyricStatusBadge("Lyrics: Checking...");
+  }
+  const sharedRecord = await fetchSharedMuteRecord(songKey);
+  if (currentSyncedTrackUri !== track.uri) return;
+
+  if (sharedRecord && Array.isArray(sharedRecord.windows)) {
+    const sharedIsNewer = !activeRecord
+      || (sharedRecord.calibrated && !activeRecord.calibrated)
+      || (Number(sharedRecord.revision) || 0) > (Number(activeRecord.revision) || 0)
+      || (Number(sharedRecord.updatedAt) || 0) > (Number(activeRecord.updatedAt) || 0);
+
+    if (sharedIsNewer) {
+      saveWordMuteRecordForTrack(full, sharedRecord.windows, Boolean(sharedRecord.calibrated), {
+        skipCloudSync: true,
+        updatedAt: sharedRecord.updatedAt,
+        revision: sharedRecord.revision
+      });
+      activeRecord = storedWordMutes[songKey];
+      if (typeof renderDetailsMuteCues === "function" && document.getElementById("details-mute-cues")) {
+        renderDetailsMuteCues(full);
+      }
+    }
+  }
+
+  // If we now have a saved/shared record (either with mute cues or explicitly calibrated clean), use it!
+  if (activeRecord && Array.isArray(activeRecord.windows)) {
+    if (activeRecord.windows.length > 0) {
+      activeMuteWindows = dedupeAndSortMuteWindows(activeRecord.windows, Boolean(activeRecord.calibrated));
+      refreshLyricStatusBadgeForActiveWindows();
+      const sourceLabel = sharedRecord ? "shared" : (activeRecord.calibrated ? "exact" : "saved");
+      setStatus(`Loaded ${activeMuteWindows.length} ${sourceLabel} mute timestamp(s) for "${full.name || "song"}"`);
+      if (!activeRecord.calibrated) {
         findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
           if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
             swapCurrentTrackToCleanEdit(full, cleanEdit);
@@ -581,19 +742,14 @@ async function loadSyncedLyricsForTrack(track) {
       }
       return;
     }
-    // User explicitly cleared all cues for this song — respect their calibration
-    if (record.calibrated) {
+    if (activeRecord.calibrated) {
       activeMuteWindows = [];
       setLyricStatusBadge("Lyrics: Clean", "armed");
       return;
     }
   }
 
-  if (!navigator.onLine) {
-    setLyricStatusBadge("Lyrics: Offline");
-    return;
-  }
-
+  // 3. Neither local nor shared D1 has timestamps yet — extract from LRCLIB and share with all users
   setLyricStatusBadge("Lyrics: Checking...");
 
   const rawTitle = full.name || track.name || "";
@@ -639,8 +795,8 @@ async function loadSyncedLyricsForTrack(track) {
       } else {
         setLyricStatusBadge("Lyrics: Clean", "armed");
       }
-    } else if (record && Array.isArray(record.windows) && record.windows.length > 0) {
-      activeMuteWindows = record.windows.slice();
+    } else if (activeRecord && Array.isArray(activeRecord.windows) && activeRecord.windows.length > 0) {
+      activeMuteWindows = activeRecord.windows.slice();
       refreshLyricStatusBadgeForActiveWindows();
     } else {
       setLyricStatusBadge(lyricMuteEnabled ? "Lyrics: Unavailable" : "Lyrics: Off");
@@ -671,7 +827,7 @@ function markSwearAtCurrentTimestamp(track, wordLabel = "swear") {
     calibrated: true
   });
   saveWordMuteRecordForTrack(full, existing, true);
-  setStatus(`Saved exact mute cue at ${formatPreciseTimestamp(startMs)} – ${formatPreciseTimestamp(endMs)}`);
+  setStatus(`Saved & shared exact mute cue at ${formatPreciseTimestamp(startMs)} – ${formatPreciseTimestamp(endMs)}`);
 }
 
 function adjustWordMuteCue(track, cueId, deltaStartMs, deltaEndMs) {

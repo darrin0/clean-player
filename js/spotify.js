@@ -1164,8 +1164,8 @@ function renderDetailsMuteCues(track) {
   const cues = (record && Array.isArray(record.windows)) ? record.windows : activeMuteWindows;
 
   const headerNote = record?.calibrated
-    ? "Saved exact timestamps — reused automatically every time this song plays."
-    : "Auto-estimated word windows — tap Test and nudge ±0.2s to lock exact timing.";
+    ? "Saved & shared across all users — reused automatically every time this song plays."
+    : "Auto-estimated word windows — tap Test and nudge ±0.2s to save exact timing for everyone.";
 
   let listHtml = "";
   if (!cues || cues.length === 0) {

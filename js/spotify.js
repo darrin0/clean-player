@@ -1915,12 +1915,16 @@ async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
 
     container.innerHTML = "";
 
-    const actionRow = document.createElement("div");
-    actionRow.className = "action-row";
+    const actionWrap = document.createElement("div");
+    actionWrap.className = "playlist-actions";
 
     const playBtn = document.createElement("button");
+    playBtn.className = "playlist-play-primary";
     playBtn.textContent = shuffleEnabled ? "Shuffle Play" : "Play Playlist";
     playBtn.onclick = () => playPlaylistCollection(playlistUri, playableTracks, 0, shuffleEnabled);
+
+    const secondaryRow = document.createElement("div");
+    secondaryRow.className = "playlist-secondary-actions";
 
     const shufflePlayBtn = document.createElement("button");
     shufflePlayBtn.className = "secondary";
@@ -1934,20 +1938,22 @@ async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
 
     const renPlBtn = document.createElement("button");
     renPlBtn.className = "secondary";
-    renPlBtn.textContent = "Rename Playlist";
+    renPlBtn.textContent = "Rename";
     renPlBtn.onclick = () => openRenamePlaylistModal(playlistId, playlistName);
 
     const delPlBtn = document.createElement("button");
-    delPlBtn.className = "danger";
-    delPlBtn.textContent = "Delete Playlist";
+    delPlBtn.className = "danger playlist-delete-btn";
+    delPlBtn.textContent = "Delete";
     delPlBtn.onclick = () => openDeletePlaylistModal(playlistId, playlistName, playlistUri);
 
-    actionRow.appendChild(playBtn);
-    actionRow.appendChild(shufflePlayBtn);
-    actionRow.appendChild(dlListBtn);
-    actionRow.appendChild(renPlBtn);
-    actionRow.appendChild(delPlBtn);
-    container.appendChild(actionRow);
+    secondaryRow.appendChild(shufflePlayBtn);
+    secondaryRow.appendChild(dlListBtn);
+    secondaryRow.appendChild(renPlBtn);
+    secondaryRow.appendChild(delPlBtn);
+
+    actionWrap.appendChild(playBtn);
+    actionWrap.appendChild(secondaryRow);
+    container.appendChild(actionWrap);
 
     if (hiddenCount > 0) {
       const note = document.createElement("div");

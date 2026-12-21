@@ -382,6 +382,16 @@ async function loadShowEpisodes(showId, showName, publisherName) {
   podcastViewLevel = "episodes";
   selectedSpotifyShow = { id: showId, name: showName || "Podcast", publisher: publisherName || "" };
   saveNavState({ tab: "podcasts", rssSubMode: "spotify", podcastViewLevel: "episodes", spotifyShow: selectedSpotifyShow });
+  if (typeof pushViewHistoryState === "function") {
+    pushViewHistoryState({
+      tab: "podcasts",
+      rssSubMode: "spotify",
+      level: "episodes",
+      spotifyShowId: showId,
+      spotifyShowName: showName || "Podcast",
+      spotifyPublisher: publisherName || "",
+    });
+  }
   currentPodcastShowName = showName || "Podcast";
   document.getElementById("podcast-section-title").textContent = currentPodcastShowName;
   syncSpotifyPodcastNavButtons();
@@ -460,6 +470,7 @@ async function openDevicesModal() {
   const bodyEl = document.getElementById("devices-body");
   bodyEl.innerHTML = "<div class='status'>Checking available Spotify Connect devices...</div>";
   document.getElementById("devices-modal").style.display = "flex";
+  if (typeof pushModalHistoryState === "function") pushModalHistoryState("devices-modal");
 
   try {
     const data = await spotifyFetch("/me/player/devices");
@@ -511,8 +522,9 @@ async function openDevicesModal() {
   }
 }
 
-function closeDevicesModal() {
+function closeDevicesModal(fromPopstate = false) {
   document.getElementById("devices-modal").style.display = "none";
+  if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("devices-modal", fromPopstate === true);
 }
 
 async function transferPlaybackToDevice(newDeviceId, label) {
@@ -1370,6 +1382,7 @@ function openSongDetails(track) {
     `;
     renderDetailsFilterControls();
     document.getElementById("details-modal").style.display = "flex";
+    if (typeof pushModalHistoryState === "function") pushModalHistoryState("details-modal");
     return;
   }
 
@@ -1414,7 +1427,7 @@ function openSongDetails(track) {
   const addBtn = document.getElementById("details-add-to-playlist-btn");
   if (addBtn) {
     addBtn.onclick = () => {
-      closeDetailsModal();
+      closeDetailsModal(true);
       openAddToPlaylistModal(full);
     };
   }
@@ -1425,10 +1438,12 @@ function openSongDetails(track) {
   }
 
   document.getElementById("details-modal").style.display = "flex";
+  if (typeof pushModalHistoryState === "function") pushModalHistoryState("details-modal");
 }
 
-function closeDetailsModal() {
+function closeDetailsModal(fromPopstate = false) {
   document.getElementById("details-modal").style.display = "none";
+  if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("details-modal", fromPopstate === true);
 }
 
 function openCreatePlaylistModal() {
@@ -1436,11 +1451,13 @@ function openCreatePlaylistModal() {
   const input = document.getElementById("create-playlist-input");
   input.value = "";
   document.getElementById("create-playlist-modal").style.display = "flex";
+  if (typeof pushModalHistoryState === "function") pushModalHistoryState("create-playlist-modal");
   setTimeout(() => input.focus(), 40);
 }
 
-function closeCreatePlaylistModal() {
+function closeCreatePlaylistModal(fromPopstate = false) {
   document.getElementById("create-playlist-modal").style.display = "none";
+  if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("create-playlist-modal", fromPopstate === true);
 }
 
 async function confirmCreatePlaylist(e) {
@@ -1504,15 +1521,17 @@ function openRenamePlaylistModal(playlistId, playlistName) {
   const input = document.getElementById("rename-playlist-input");
   input.value = playlistName || "";
   document.getElementById("rename-playlist-modal").style.display = "flex";
+  if (typeof pushModalHistoryState === "function") pushModalHistoryState("rename-playlist-modal");
   setTimeout(() => {
     input.focus();
     input.select();
   }, 40);
 }
 
-function closeRenamePlaylistModal() {
+function closeRenamePlaylistModal(fromPopstate = false) {
   pendingRenamePlaylist = null;
   document.getElementById("rename-playlist-modal").style.display = "none";
+  if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("rename-playlist-modal", fromPopstate === true);
 }
 
 async function confirmRenamePlaylist(e) {
@@ -1576,11 +1595,13 @@ function openDeletePlaylistModal(playlistId, playlistName, playlistUri = null) {
   const msgEl = document.getElementById("delete-playlist-msg");
   msgEl.innerHTML = `Are you sure you want to delete <strong>${escapeHtml(pendingDeletePlaylist.name)}</strong>? This will remove it from your Spotify library.`;
   document.getElementById("delete-playlist-modal").style.display = "flex";
+  if (typeof pushModalHistoryState === "function") pushModalHistoryState("delete-playlist-modal");
 }
 
-function closeDeletePlaylistModal() {
+function closeDeletePlaylistModal(fromPopstate = false) {
   pendingDeletePlaylist = null;
   document.getElementById("delete-playlist-modal").style.display = "none";
+  if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("delete-playlist-modal", fromPopstate === true);
 }
 
 async function confirmDeletePlaylist() {
@@ -1879,6 +1900,15 @@ async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
   currentPlaylistTracks = [];
   currentPlaylistFilteredCount = 0;
   saveNavState({ tab: "playlists", playlistId, playlistName, playlistUri });
+  if (typeof pushViewHistoryState === "function") {
+    pushViewHistoryState({
+      tab: "playlists",
+      level: "playlist",
+      playlistId,
+      playlistName,
+      playlistUri,
+    });
+  }
   document.getElementById("section-title").textContent = playlistName;
   document.getElementById("back-btn").style.display = "inline-block";
   document.getElementById("refresh-btn").style.display = "none";
@@ -2026,6 +2056,7 @@ async function openAddToPlaylistModal(track) {
   const listEl = document.getElementById("modal-playlist-list");
   listEl.innerHTML = "<div class='status'>Loading playlists...</div>";
   document.getElementById("playlist-modal").style.display = "flex";
+  if (typeof pushModalHistoryState === "function") pushModalHistoryState("playlist-modal");
 
   try {
     const playlists = cachedPlaylists.length > 0 ? cachedPlaylists : await fetchUserPlaylists();
@@ -2057,8 +2088,9 @@ async function openAddToPlaylistModal(track) {
   }
 }
 
-function closePlaylistModal() {
+function closePlaylistModal(fromPopstate = false) {
   document.getElementById("playlist-modal").style.display = "none";
+  if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("playlist-modal", fromPopstate === true);
 }
 
 async function addTrackToPlaylist(playlistId, playlistName, trackUri) {

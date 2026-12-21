@@ -583,6 +583,16 @@ async function openRssFeedEpisodes(feedUrl, fallbackName = "RSS Podcast", fallba
     explicit: false,
   };
   saveNavState({ tab: "podcasts", rssSubMode: "rss", rssViewLevel: "episodes", rssFeed: selectedRssFeed });
+  if (typeof pushViewHistoryState === "function") {
+    pushViewHistoryState({
+      tab: "podcasts",
+      rssSubMode: "rss",
+      level: "episodes",
+      rssFeedUrl: feedUrl,
+      rssFeedName: fallbackName,
+      rssFeedPublisher: fallbackPublisher,
+    });
+  }
   document.getElementById("rss-section-title").textContent = fallbackName;
   syncRssNavButtons();
   const container = document.getElementById("rss-podcast-results");

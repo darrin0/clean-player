@@ -1,16 +1,16 @@
 // Cache identifier and core static assets that make up the offline app shell
-const CACHE_NAME = "clean-player-shell-v6";
+const CACHE_NAME = "clean-player-shell-v7";
 const APP_SHELL_URLS = [
   "./",
   "./index.html",
-  "./styles.css",
+  "./styles.css?v=7",
   "./manifest.json",
-  "./js/state.js",
-  "./js/auth.js",
-  "./js/lyrics.js",
-  "./js/rss.js",
-  "./js/spotify.js",
-  "./js/app.js"
+  "./js/state.js?v=7",
+  "./js/auth.js?v=7",
+  "./js/lyrics.js?v=7",
+  "./js/rss.js?v=7",
+  "./js/spotify.js?v=7",
+  "./js/app.js?v=7"
 ];
 
 // Install phase: precache the app shell and activate the new worker immediately
@@ -51,9 +51,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for same-origin shell files, falling back to cache when offline
+  // Network-first with HTTP revalidation so CSS/JS updates appear immediately on mobile PWAs
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: "no-cache" })
       .then((networkRes) => {
         if (networkRes && networkRes.ok) {
           const copy = networkRes.clone();

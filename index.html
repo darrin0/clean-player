@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#111214" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
   <title>Clean Play</title>
 </head>
 <body data-skin="dark">
@@ -329,19 +329,21 @@
       </div>
 
       <div class="transport-row">
-        <div class="transport-center">
-          <button id="prev-btn" class="secondary transport-nav" aria-label="Previous track">
-            <svg class="icon" viewBox="0 0 24 24"><path d="M6 5h2.5v14H6V5zm3.5 7 9.5 7V5l-9.5 7z"/></svg>
-          </button>
-          <button id="play-pause-btn" class="play-pause-hero" aria-label="Play">
-            <svg class="icon" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
-          </button>
-          <button id="next-btn" class="secondary transport-nav" aria-label="Next track">
-            <svg class="icon" viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5V5zM5 19l9.5-7L5 5v14z"/></svg>
-          </button>
-        </div>
-        <div class="transport-right">
-          <button id="mute-btn" class="secondary transport-mute" aria-label="Mute"></button>
+        <div class="transport-deck">
+          <div class="transport-center">
+            <button id="prev-btn" class="secondary transport-nav" aria-label="Previous track">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M6 5h2.5v14H6V5zm3.5 7 9.5 7V5l-9.5 7z"/></svg>
+            </button>
+            <button id="play-pause-btn" class="play-pause-hero" aria-label="Play">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
+            </button>
+            <button id="next-btn" class="secondary transport-nav" aria-label="Next track">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5V5zM5 19l9.5-7L5 5v14z"/></svg>
+            </button>
+          </div>
+          <div class="transport-right">
+            <button id="mute-btn" class="secondary transport-mute" aria-label="Mute"></button>
+          </div>
         </div>
       </div>
     </div>
@@ -362,11 +364,11 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./js/state.js"></script>
-  <script src="./js/auth.js"></script>
-  <script src="./js/lyrics.js"></script>
-  <script src="./js/rss.js"></script>
-  <script src="./js/spotify.js"></script>
-  <script src="./js/app.js"></script>
+  <script src="./js/state.js?v=7"></script>
+  <script src="./js/auth.js?v=7"></script>
+  <script src="./js/lyrics.js?v=7"></script>
+  <script src="./js/rss.js?v=7"></script>
+  <script src="./js/spotify.js?v=7"></script>
+  <script src="./js/app.js?v=7"></script>
 </body>
 </html>

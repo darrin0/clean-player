@@ -985,17 +985,22 @@ svg.icon-sm {
 
 /* Prominent Primary Transport Controls — Anchored at the Very Bottom with Safe Clearance Above */
 .transport-row {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
   width: 100%;
-  margin-top: 10px;
+  margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--row-divider);
 }
 
+.transport-deck {
+  position: relative;
+  width: 100%;
+  min-height: 62px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
 .transport-center {
-  grid-column: 2;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -1003,16 +1008,16 @@ svg.icon-sm {
 }
 
 .transport-right {
-  grid-column: 3;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
-  justify-content: flex-end;
   align-items: center;
-  justify-self: end;
-  align-self: center;
 }
 
 .transport-row button.transport-nav,
-.transport-row button.transport-mute {
+#mute-btn.transport-mute {
   width: 50px;
   height: 50px;
   min-width: 50px;
@@ -1023,14 +1028,14 @@ svg.icon-sm {
   color: var(--text);
 }
 
-.transport-row button.transport-mute.active-toggle {
+#mute-btn.transport-mute.active-toggle {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
 }
 
 .transport-row button.transport-nav svg.icon,
-.transport-row button.transport-mute svg.icon {
+#mute-btn.transport-mute svg.icon {
   width: 24px;
   height: 24px;
 }

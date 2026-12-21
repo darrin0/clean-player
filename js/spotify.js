@@ -191,11 +191,89 @@ function updateSeekDisplay(posMs, durMs) {
   }
 }
 
+let lastRemotePollMs = 0;
+let activeCastDeviceName = "";
+let activeCastDeviceVolume = 85;
+
+function updateCastButtonState() {
+  const btn = document.getElementById("devices-btn");
+  const lbl = document.getElementById("devices-btn-label");
+  if (!btn) return;
+  const castingRemote = isUsingRemoteSpeaker();
+  btn.className = castingRemote ? "active-toggle cast-header-btn" : "secondary cast-header-btn";
+  if (lbl) {
+    lbl.textContent = castingRemote ? "Casting" : "Cast";
+  }
+  btn.title = castingRemote && activeCastDeviceName
+    ? `Casting to ${activeCastDeviceName}`
+    : "Cast to speaker";
+}
+
 function startSeekPolling() {
   if (seekPollInterval) clearInterval(seekPollInterval);
   seekPollInterval = setInterval(async () => {
-    if (currentRssEpisodeObj) return;
-    if (!player || isSeeking) return;
+    if (currentRssEpisodeObj || isSeeking) return;
+
+    // When casting to a remote Spotify Connect speaker, poll /me/player every ~1.5s to keep UI & Lyric Mute synced
+    if (isUsingRemoteSpeaker()) {
+      const now = Date.now();
+      if (now - lastRemotePollMs < 1500) {
+        if (!isPaused) {
+          const interp = typeof getInterpolatedPlaybackPosMs === "function"
+            ? getInterpolatedPlaybackPosMs()
+            : currentPositionMs;
+          updateSeekDisplay(interp, currentDurationMs);
+        }
+        return;
+      }
+      lastRemotePollMs = now;
+      try {
+        const remoteState = await spotifyFetch("/me/player");
+        if (!remoteState) return;
+
+        if (remoteState.device && remoteState.device.id) {
+          if (remoteState.device.id === deviceId) {
+            targetPlaybackDeviceId = deviceId;
+            activeCastDeviceName = "";
+            updateCastButtonState();
+            return;
+          }
+          activeCastDeviceName = remoteState.device.name || activeCastDeviceName;
+          if (typeof remoteState.device.volume_percent === "number") {
+            activeCastDeviceVolume = remoteState.device.volume_percent;
+          }
+        }
+
+        const item = remoteState.item;
+        const playing = Boolean(remoteState.is_playing);
+        isPaused = !playing;
+        setPlayPauseButtonState(isPaused);
+
+        if (item && item.uri) {
+          const prevUri = currentPlayingTrack && currentPlayingTrack.uri;
+          currentPlayingTrack = item;
+          indexTracks([item]);
+          if (item.uri !== prevUri) {
+            document.getElementById("track-name").textContent = item.name || "Untitled";
+            document.getElementById("track-artist").textContent = (item.artists || []).map((a) => a.name).join(", ");
+            loadSyncedLyricsForTrack(item);
+            updateMediaSessionMetadata(item);
+            renderNextThreeSongs(null);
+          }
+          currentDurationMs = item.duration_ms || currentDurationMs;
+          currentPositionMs = typeof remoteState.progress_ms === "number" ? remoteState.progress_ms : currentPositionMs;
+          syncLyricClock(currentPositionMs, playing);
+          updateSeekDisplay(currentPositionMs, currentDurationMs);
+          updateMediaSessionPlaybackState(isPaused, currentPositionMs, currentDurationMs);
+          if (playing) {
+            await evaluateSyncedLyricAutoMute(currentPositionMs);
+          }
+        }
+      } catch (e) {}
+      return;
+    }
+
+    if (!player) return;
     try {
       const st = await player.getCurrentState();
       if (st && st.track_window && st.track_window.current_track) {
@@ -464,11 +542,55 @@ async function loadShowEpisodes(showId, showName, publisherName) {
   }
 }
 
-// --- Spotify Connect Devices ---
+// --- Cast & Speakers (Spotify Connect + Browser Native Chromecast / AirPlay / Audio Output) ---
+function promptBrowserNativeCastForPodcast() {
+  const audio = typeof ensureRssAudioElement === "function" ? ensureRssAudioElement() : rssAudio;
+  if (!audio) {
+    showError("Start playing an RSS podcast episode to cast via Chromecast or AirPlay.");
+    return;
+  }
+  if (audio.remote && typeof audio.remote.prompt === "function") {
+    audio.remote.prompt().catch((err) => {
+      if (err && err.name !== "NotAllowedError" && err.name !== "AbortError") {
+        showError("Cast picker unavailable: " + (err.message || err.name));
+      }
+    });
+    return;
+  }
+  if (typeof audio.webkitShowPlaybackTargetPicker === "function") {
+    try {
+      audio.webkitShowPlaybackTargetPicker();
+    } catch (err) {
+      showError("AirPlay picker unavailable: " + (err.message || err));
+    }
+    return;
+  }
+  showError("This browser does not expose a native Cast/AirPlay picker for audio.");
+}
+
+async function promptAudioOutputDeviceSwitch() {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.selectAudioOutput !== "function") {
+    showError("Audio output switching is not supported in this browser.");
+    return;
+  }
+  try {
+    const outDevice = await navigator.mediaDevices.selectAudioOutput();
+    if (!outDevice || !outDevice.deviceId) return;
+    if (rssAudio && typeof rssAudio.setSinkId === "function") {
+      await rssAudio.setSinkId(outDevice.deviceId);
+    }
+    setStatus(`Audio output switched to: ${outDevice.label || "External Speaker"}`);
+  } catch (err) {
+    if (err && err.name !== "NotAllowedError" && err.name !== "AbortError") {
+      showError("Could not switch audio output: " + (err.message || err.name));
+    }
+  }
+}
+
 async function openDevicesModal() {
   clearError();
   const bodyEl = document.getElementById("devices-body");
-  bodyEl.innerHTML = "<div class='status'>Checking available Spotify Connect devices...</div>";
+  bodyEl.innerHTML = "<div class='status'>Searching for speakers &amp; cast devices...</div>";
   document.getElementById("devices-modal").style.display = "flex";
   if (typeof pushModalHistoryState === "function") pushModalHistoryState("devices-modal");
 
@@ -477,18 +599,25 @@ async function openDevicesModal() {
     const devices = (data && data.devices) || [];
     bodyEl.innerHTML = "";
 
+    // Section 1: Spotify Connect Speakers
+    const spHeading = document.createElement("div");
+    spHeading.className = "detail-key";
+    spHeading.style.marginBottom = "6px";
+    spHeading.textContent = "Spotify Connect Speakers";
+    bodyEl.appendChild(spHeading);
+
     if (deviceId) {
       const localRow = document.createElement("div");
       localRow.className = "list-item";
       const isLocalSelected = !targetPlaybackDeviceId || targetPlaybackDeviceId === deviceId;
       localRow.innerHTML = `
         <div class="item-main">
-          <div class="item-title">This Phone Browser (Clean Play)</div>
-          <div class="item-sub">${isLocalSelected ? "Selected for playback • Full Lyric Mute" : "Tap to use phone"}</div>
+          <div class="item-title">This Device (Clean Play)</div>
+          <div class="item-sub">${isLocalSelected ? "Active • Full 40ms Exact Lyric Mute" : "Tap to pull audio back here"}</div>
         </div>
-        <button class="${isLocalSelected ? "active-toggle" : "secondary"}">${isLocalSelected ? "Active" : "Use"}</button>
+        <button class="${isLocalSelected ? "active-toggle" : "secondary"}">${isLocalSelected ? "Active" : "Use Here"}</button>
       `;
-      localRow.onclick = () => transferPlaybackToDevice(deviceId, "This Phone Browser");
+      localRow.onclick = () => transferPlaybackToDevice(deviceId, "This Device");
       bodyEl.appendChild(localRow);
     }
 
@@ -496,25 +625,98 @@ async function openDevicesModal() {
     if (remoteDevices.length === 0) {
       const empty = document.createElement("div");
       empty.className = "status";
-      empty.textContent = "No other Spotify Connect speakers detected on this account right now.";
+      empty.style.marginBottom = "10px";
+      empty.textContent = "No other Spotify Connect speakers detected right now. Wake a Nest/Sonos/Echo speaker or open Spotify on another device, then tap Refresh.";
       bodyEl.appendChild(empty);
-      return;
+    } else {
+      remoteDevices.forEach((dev) => {
+        const isSelected = targetPlaybackDeviceId === dev.id || (!deviceId && dev.is_active);
+        const volStr = typeof dev.volume_percent === "number" ? ` • Vol ${dev.volume_percent}%` : "";
+        const row = document.createElement("div");
+        row.className = "list-item";
+        row.innerHTML = `
+          <div class="item-main">
+            <div class="item-title">${escapeHtml(dev.name || "Speaker")}</div>
+            <div class="item-sub">${escapeHtml(dev.type || "Speaker")}${dev.is_active ? " • Playing" : ""}${volStr}</div>
+          </div>
+          <button class="${isSelected ? "active-toggle" : "secondary"}">${isSelected ? "Casting" : "Cast"}</button>
+        `;
+        row.onclick = () => transferPlaybackToDevice(dev.id, dev.name || "Speaker", dev.volume_percent);
+        bodyEl.appendChild(row);
+      });
     }
 
-    remoteDevices.forEach((dev) => {
-      const isSelected = targetPlaybackDeviceId === dev.id || (!deviceId && dev.is_active);
-      const row = document.createElement("div");
-      row.className = "list-item";
-      row.innerHTML = `
-        <div class="item-main">
-          <div class="item-title">${escapeHtml(dev.name || "Speaker")}</div>
-          <div class="item-sub">${escapeHtml(dev.type || "Device")}${dev.is_active ? " • Playing" : ""}</div>
+    // Remote Speaker Volume slider when actively casting to a Spotify Connect speaker
+    const activeRemoteDev = remoteDevices.find((d) => d.id === targetPlaybackDeviceId);
+    if (activeRemoteDev && activeRemoteDev.supports_volume !== false) {
+      const startVol = typeof activeRemoteDev.volume_percent === "number"
+        ? activeRemoteDev.volume_percent
+        : activeCastDeviceVolume;
+      const volBox = document.createElement("div");
+      volBox.className = "cast-vol-box";
+      volBox.innerHTML = `
+        <div class="cast-vol-head">
+          <span>${escapeHtml(activeRemoteDev.name || "Speaker")} Volume</span>
+          <span id="cast-vol-val">${startVol}%</span>
         </div>
-        <button class="${isSelected ? "active-toggle" : "secondary"}">${isSelected ? "Selected" : "Cast / Send"}</button>
+        <input id="cast-vol-slider" type="range" min="0" max="100" step="2" value="${startVol}" aria-label="Cast speaker volume" />
       `;
-      row.onclick = () => transferPlaybackToDevice(dev.id, dev.name || "Speaker");
-      bodyEl.appendChild(row);
-    });
+      const slider = volBox.querySelector("#cast-vol-slider");
+      const valEl = volBox.querySelector("#cast-vol-val");
+      slider.oninput = () => {
+        valEl.textContent = `${slider.value}%`;
+      };
+      slider.onchange = async () => {
+        const pct = Math.min(100, Math.max(0, Number(slider.value) || 0));
+        activeCastDeviceVolume = pct;
+        saveUserVolumeToStorage(Math.max(0.05, pct / 100));
+        await setSpotifyPlaybackVolume(pct / 100);
+      };
+      bodyEl.appendChild(volBox);
+    }
+
+    // Section 2: Browser Native Cast / AirPlay / System Audio Output
+    const audioEl = rssAudio;
+    const hasRemotePlayback = Boolean(
+      (audioEl && audioEl.remote && typeof audioEl.remote.prompt === "function") ||
+      (typeof HTMLMediaElement !== "undefined" && "remote" in HTMLMediaElement.prototype)
+    );
+    const hasAirPlay = Boolean(
+      (audioEl && typeof audioEl.webkitShowPlaybackTargetPicker === "function") ||
+      (typeof HTMLMediaElement !== "undefined" && "webkitShowPlaybackTargetPicker" in HTMLMediaElement.prototype)
+    );
+    const hasOutputPicker = Boolean(
+      navigator.mediaDevices && typeof navigator.mediaDevices.selectAudioOutput === "function"
+    );
+
+    const castBox = document.createElement("div");
+    castBox.className = "cast-extra-box";
+    const nativeBtnHtml = [];
+    if (currentRssEpisodeObj && (hasRemotePlayback || hasAirPlay)) {
+      nativeBtnHtml.push(
+        `<button type="button" id="native-cast-podcast-btn" class="secondary">${hasAirPlay && !hasRemotePlayback ? "AirPlay Podcast" : "Cast Podcast (Chromecast / AirPlay)"}</button>`
+      );
+    }
+    if (hasOutputPicker) {
+      nativeBtnHtml.push(
+        `<button type="button" id="switch-audio-output-btn" class="secondary">Switch Speaker Output</button>`
+      );
+    }
+
+    castBox.innerHTML = `
+      <div class="detail-key" style="margin-bottom:6px;">Chromecast, AirPlay &amp; Bluetooth</div>
+      ${nativeBtnHtml.length ? `<div class="autoscan-btn-row" style="margin-bottom:8px;">${nativeBtnHtml.join("")}</div>` : ""}
+      <div class="status" style="line-height:1.45;">
+        <strong>Google Home / Chromecast tip:</strong> Say <em>"Hey Google, play Spotify"</em> (or cast once from the Spotify app) so the speaker wakes up under Spotify Connect above — or use <strong>Chrome → Cast tab</strong> (desktop) / <strong>Android Media Output</strong> to send Clean Play's already-filtered audio to any Chromecast or Bluetooth speaker while keeping full 40ms swear-word muting!
+      </div>
+    `;
+    bodyEl.appendChild(castBox);
+
+    const nativeBtn = castBox.querySelector("#native-cast-podcast-btn");
+    if (nativeBtn) nativeBtn.onclick = () => promptBrowserNativeCastForPodcast();
+
+    const outBtn = castBox.querySelector("#switch-audio-output-btn");
+    if (outBtn) outBtn.onclick = () => promptAudioOutputDeviceSwitch();
   } catch (err) {
     bodyEl.innerHTML = "";
     closeDevicesModal();
@@ -527,7 +729,7 @@ function closeDevicesModal(fromPopstate = false) {
   if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("devices-modal", fromPopstate === true);
 }
 
-async function transferPlaybackToDevice(newDeviceId, label) {
+async function transferPlaybackToDevice(newDeviceId, label, remoteVolPct = null) {
   closeDevicesModal();
   clearError();
   try {
@@ -539,14 +741,21 @@ async function transferPlaybackToDevice(newDeviceId, label) {
       }),
     });
     targetPlaybackDeviceId = newDeviceId;
+    activeCastDeviceName = newDeviceId === deviceId ? "" : (label || "Speaker");
+    if (typeof remoteVolPct === "number") {
+      activeCastDeviceVolume = remoteVolPct;
+    }
     remoteVolumeUnsupported = false;
+    lastRemotePollMs = 0;
+    updateCastButtonState();
+
     if (isUsingRemoteSpeaker() && lyricMuteEnabled) {
-      setStatus(`Playback target set to: ${label} (Lyric Mute will use remote volume if supported)`);
+      setStatus(`Casting to ${label} (Lyric Mute uses remote volume if supported)`);
     } else {
       setStatus(`Playback target set to: ${label}`);
     }
   } catch (err) {
-    showError("Could not transfer playback: " + err.message);
+    showError("Could not cast to speaker: " + err.message);
   }
 }
 
@@ -1713,6 +1922,28 @@ async function togglePlayPause() {
     }
     return;
   }
+
+  // Control remote Spotify Connect speaker when casting
+  if (isUsingRemoteSpeaker()) {
+    const activeDev = getActiveTargetDeviceId();
+    const nextPaused = !isPaused;
+    userRequestedPause = nextPaused;
+    if (!nextPaused) hasStartedMusicPlayback = true;
+    try {
+      await spotifyFetch(
+        `/me/player/${nextPaused ? "pause" : "play"}?device_id=${encodeURIComponent(activeDev)}`,
+        { method: "PUT" }
+      );
+      isPaused = nextPaused;
+      setPlayPauseButtonState(isPaused);
+      syncLyricClock(currentPositionMs, !isPaused);
+      lastRemotePollMs = 0;
+    } catch (err) {
+      showError("Could not toggle playback on cast speaker: " + err.message);
+    }
+    return;
+  }
+
   if (player) {
     // Track whether the user intentionally paused so the Auto-Mix watchdog never overrides a manual pause
     userRequestedPause = !isPaused;

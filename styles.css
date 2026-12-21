@@ -694,6 +694,42 @@ svg.icon-sm {
   display: block;
 }
 
+.cast-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cast-vol-box {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.cast-vol-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.cast-vol-box input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.cast-extra-box {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
 .item-title {
   font-weight: 700;
   font-size: 0.92rem;

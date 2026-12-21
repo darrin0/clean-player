@@ -398,6 +398,7 @@ document.getElementById("lyric-status-badge").onclick = () => {
 
 document.getElementById("login-btn").onclick = redirectToSpotifyAuth;
 document.getElementById("devices-btn").onclick = openDevicesModal;
+document.getElementById("refresh-devices-btn").onclick = openDevicesModal;
 document.getElementById("close-devices-btn").onclick = () => closeDevicesModal();
 document.getElementById("devices-modal").onclick = (e) => {
   if (e.target.id === "devices-modal") closeDevicesModal();
@@ -588,7 +589,7 @@ document.addEventListener("keydown", (e) => {
     document.getElementById("login-screen").style.display = "none";
     document.getElementById("app").style.display = "block";
     document.getElementById("logout-btn").style.display = "inline-block";
-    document.getElementById("devices-btn").style.display = "inline-block";
+    document.getElementById("devices-btn").style.display = "inline-flex";
 
     if (typeof Spotify !== "undefined" && Spotify.Player) {
       initSpotifyPlayer();

@@ -1165,10 +1165,15 @@ function renderDetailsMuteCues(track) {
     (record && Array.isArray(record.windows)) ? record.windows : activeMuteWindows
   );
 
-  const allAiLocked = cues.length > 0 && cues.every((c) => typeof isAiLockedSource === "function" && isAiLockedSource(c.source));
-  const headerNote = allAiLocked
-    ? "AI-verified exact timestamps — shared across all users and reused automatically. Nudging an AI cue locks it as AI + Adjusted."
-    : "Shared across all users — Listening will automatically detect exact AI timing for any Lyrics Est. or Manual cues.";
+  const allSettled = cues.length > 0 && cues.every((c) => typeof isCueSettledForListening === "function"
+    ? isCueSettledForListening(c)
+    : (typeof isAiLockedSource === "function" && isAiLockedSource(c.source)));
+  const hasFallback = cues.some((c) => typeof isCueAiExhausted === "function" && isCueAiExhausted(c));
+  const headerNote = allSettled
+    ? (hasFallback
+        ? "Shared across all users — AI couldn't clearly hear one or more words after 2 tries, so Clean Play is blocking them with your fallback filter."
+        : "AI-verified exact timestamps — shared across all users and reused automatically. Nudging an AI cue locks it as AI + Adjusted.")
+    : "Shared across all users — Listening will automatically detect exact AI timing for any Lyrics Est. or Manual cues (up to 2 tries per cue).";
 
   let listHtml = "";
   if (!cues || cues.length === 0) {
@@ -1177,7 +1182,7 @@ function renderDetailsMuteCues(track) {
     listHtml = cues.map((cue) => {
       const range = `${formatPreciseTimestamp(cue.startMs)} – ${formatPreciseTimestamp(cue.endMs)}`;
       const durSec = ((cue.endMs - cue.startMs) / 1000).toFixed(1);
-      const srcLabel = typeof getCueSourceLabel === "function" ? getCueSourceLabel(cue.source) : (cue.source || "Lyrics Est.");
+      const srcLabel = typeof getCueSourceLabel === "function" ? getCueSourceLabel(cue.source, cue) : (cue.source || "Lyrics Est.");
       const srcClass = cue.source === "ai-adjusted" || cue.source === "ai" || cue.source === "lrc-exact"
         ? "mute-cue-source exact"
         : "mute-cue-source";

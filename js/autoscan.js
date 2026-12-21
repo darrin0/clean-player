@@ -49,8 +49,10 @@ function isCurrentTrackCalibratedExact() {
   if (!currentPlayingTrack || !currentPlayingTrack.uri) return false;
   if (autoScanPlanMode === "full") return false;
   if (Array.isArray(activeMuteWindows) && activeMuteWindows.length > 0) {
-    // Only fully exact when EVERY cue in the song has been locked by AI / AI + Adjusted / Enhanced LRC
-    return activeMuteWindows.every((w) => typeof isAiLockedSource === "function" && isAiLockedSource(w.source));
+    // Settled when EVERY cue is either AI-locked OR exhausted after 2 misses (handed back to fallback muting)
+    return activeMuteWindows.every((w) => typeof isCueSettledForListening === "function"
+      ? isCueSettledForListening(w)
+      : (typeof isAiLockedSource === "function" && isAiLockedSource(w.source)));
   }
   const full = trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack;
   const { record } = typeof getStoredMuteRecordForTrack === "function"
@@ -454,7 +456,7 @@ function sliceCapturedPcmWindow(trackUri, winStartMs, winEndMs) {
   };
 }
 
-async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode) {
+async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode, targetId = null) {
   if (!track || !slice || slice.silent || !slice.samples || !navigator.onLine) return;
   const trackUri = track.uri;
   const clipLabel = formatPreciseTimestamp(slice.actualStartMs);
@@ -542,9 +544,27 @@ async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode) {
         autoScanStatusMessage = `Kept user-adjusted AI cue near ${clipLabel}`;
       }
     } else if (trackUri === autoScanTrackUri) {
-      autoScanStatusMessage = isFullSongMode
-        ? `Scanned through ${formatPreciseTimestamp(slice.actualEndMs)} — clean so far`
-        : `Clip at ${clipLabel} analyzed — no blocked word heard (try louder volume or Tab Audio)`;
+      if (isFullSongMode) {
+        autoScanStatusMessage = `Scanned through ${formatPreciseTimestamp(slice.actualEndMs)} — clean so far`;
+      } else if (targetId && typeof recordAutoScanCueMiss === "function") {
+        const { missCount, exhausted } = recordAutoScanCueMiss(track, targetId);
+        if (exhausted) {
+          // Stop retrying this cue and hand it back to Manual / Lyrics Est. fallback muting
+          autoScanTargets = autoScanTargets.filter((t) => t.id !== targetId);
+          if (autoScanTargets.length === 0) {
+            autoScanPlanMode = "idle";
+          }
+          autoScanStatusMessage = `Could not detect word at ${clipLabel} after ${missCount} tries — using fallback mute filter`;
+          setStatus(`Auto-Scan couldn't hear word at ${clipLabel} after ${missCount} tries — fallback mute restored`);
+          if (typeof evaluateSyncedLyricAutoMute === "function") {
+            evaluateSyncedLyricAutoMute(currentPositionMs);
+          }
+        } else {
+          autoScanStatusMessage = `Clip at ${clipLabel} analyzed — no blocked word heard (try ${missCount}/${typeof MAX_AI_SCAN_ATTEMPTS === "number" ? MAX_AI_SCAN_ATTEMPTS : 2})`;
+        }
+      } else {
+        autoScanStatusMessage = `Clip at ${clipLabel} analyzed — no blocked word heard`;
+      }
     }
   } catch (err) {
     if (trackUri === autoScanTrackUri) {
@@ -605,7 +625,7 @@ function processAutoScanTick() {
         target.scanned = true;
         const slice = sliceCapturedPcmWindow(autoScanTrackUri, target.startMs, target.endMs);
         if (slice && !slice.silent) {
-          sendClipToWorkersAi(autoScanTrack, slice, target.promptHint, false);
+          sendClipToWorkersAi(autoScanTrack, slice, target.promptHint, false, target.id);
         }
         break; // Dispatch at most 1 per tick
       }

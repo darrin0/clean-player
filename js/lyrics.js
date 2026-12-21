@@ -29,9 +29,19 @@ const CUE_SOURCE_PRIORITY = {
   "ai": 4,
   "ai-adjusted": 5,
 };
+const MAX_AI_SCAN_ATTEMPTS = 2; // Stop retrying after 2 audible AI misses and fall back to normal muting
 
 function isAiLockedSource(source) {
   return source === "ai" || source === "ai-adjusted" || source === "lrc-exact";
+}
+
+function isCueAiExhausted(cue) {
+  return Boolean(cue && !isAiLockedSource(cue.source) && (Number(cue.aiMissCount) || 0) >= MAX_AI_SCAN_ATTEMPTS);
+}
+
+// Settled cues should NOT be retried by Auto-Scan and SHOULD always be muted normally (even while Listening)
+function isCueSettledForListening(cue) {
+  return Boolean(cue && (isAiLockedSource(cue.source) || isCueAiExhausted(cue)));
 }
 
 function inferCueSource(w, hasAiSibling = false) {
@@ -47,7 +57,10 @@ function inferCueSource(w, hasAiSibling = false) {
   return w?.calibrated ? "manual" : "lrc";
 }
 
-function getCueSourceLabel(source) {
+function getCueSourceLabel(source, cue = null) {
+  if (cue && isCueAiExhausted(cue)) {
+    return source === "manual" ? "Manual (Fallback)" : "Lyrics Est. (Fallback)";
+  }
   switch (source) {
     case "ai-adjusted": return "AI + Adjusted";
     case "ai": return "AI";
@@ -106,6 +119,9 @@ function dedupeAndSortMuteWindows(windows) {
       const startMs = Math.max(0, Math.round(Number(w.startMs)));
       const endMs = Math.min(startMs + 10000, Math.max(startMs + 250, Math.round(Number(w.endMs))));
       const source = inferCueSource(w, hasAiSibling);
+      const aiMissCount = isAiLockedSource(source)
+        ? 0
+        : Math.min(10, Math.max(0, Math.floor(Number(w.aiMissCount) || 0)));
       return {
         id: w.id || `w_${startMs}_${endMs}_${idx}`,
         word: String(w.word || "swear").trim().slice(0, 32) || "swear",
@@ -113,7 +129,8 @@ function dedupeAndSortMuteWindows(windows) {
         endMs,
         lineText: String(w.lineText || "").trim().slice(0, 140),
         source,
-        calibrated: source !== "lrc"
+        calibrated: source !== "lrc",
+        aiMissCount
       };
     })
     .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
@@ -130,8 +147,10 @@ function dedupeAndSortMuteWindows(windows) {
         prev.endMs = w.endMs;
         prev.source = w.source;
         prev.calibrated = w.calibrated;
+        prev.aiMissCount = isAiLockedSource(w.source) ? 0 : w.aiMissCount;
       } else if (curPrio === prevPrio) {
         prev.endMs = Math.min(prev.startMs + 10000, Math.max(prev.endMs, w.endMs));
+        prev.aiMissCount = Math.max(prev.aiMissCount || 0, w.aiMissCount || 0);
       }
       if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
         prev.word = prev.word === "swear"
@@ -259,9 +278,9 @@ function saveWordMuteRecordForTrack(track, windows, markVerifiedCleanIfEmpty = f
 
   const prev = storedWordMutes[key];
   const allAiVerified = cleanedWindows.length > 0
-    ? cleanedWindows.every((w) => isAiLockedSource(w.source))
+    ? cleanedWindows.every((w) => isCueSettledForListening(w))
     : Boolean(markVerifiedCleanIfEmpty);
-  const hasAnyNonLrc = cleanedWindows.some((w) => w.source !== "lrc");
+  const hasAnyNonLrc = cleanedWindows.some((w) => w.source !== "lrc" || isCueAiExhausted(w));
 
   const nextRecord = {
     trackName: full.name || "Untitled",
@@ -390,16 +409,37 @@ function updateLyricMuteButton() {
   }
 }
 
-// Target EVERY cue that has NOT yet been verified by AI (both "lrc" estimates AND pre-AI "manual" marks!)
+// Target EVERY cue that has NOT yet been verified by AI AND has not exhausted its 2-attempt AI retry cap
 function buildAutoScanTargetsFromWindows(windows) {
   return dedupeAndSortMuteWindows(windows)
-    .filter((w) => w && !isAiLockedSource(w.source))
+    .filter((w) => w && !isCueSettledForListening(w))
     .map((w, idx) => ({
       id: w.id || `tgt_${idx}`,
       startMs: Math.max(0, w.startMs - 2500),
       endMs: w.endMs + 2500,
       promptHint: w.lineText && w.lineText !== "Marked manually" ? w.lineText : (w.word || ""),
     }));
+}
+
+// Record an audible AI miss for a targeted cue so we stop retrying after MAX_AI_SCAN_ATTEMPTS
+function recordAutoScanCueMiss(track, targetId) {
+  if (!track || !targetId) return { missCount: 0, exhausted: false };
+  const full = trackLookupByUri.get(track.uri) || track;
+  const { record } = getStoredMuteRecordForTrack(full);
+  const list = dedupeAndSortMuteWindows(
+    record && Array.isArray(record.windows) ? record.windows : activeMuteWindows
+  );
+  let missCount = 0;
+  let matched = false;
+  const updated = list.map((w) => {
+    if (w.id !== targetId || isAiLockedSource(w.source)) return w;
+    matched = true;
+    missCount = Math.min(10, (Number(w.aiMissCount) || 0) + 1);
+    return { ...w, aiMissCount: missCount };
+  });
+  if (!matched) return { missCount: 0, exhausted: false };
+  saveWordMuteRecordForTrack(full, updated, false);
+  return { missCount, exhausted: missCount >= MAX_AI_SCAN_ATTEMPTS };
 }
 
 // --- Official Clean / Radio Edit Resolver (Option 3) ---
@@ -1034,14 +1074,13 @@ async function evaluateSyncedLyricAutoMute(posMs) {
   if ((!player && !isUsingRemoteSpeaker()) || isMuted || currentRssEpisodeObj) return;
   if (lyricMuteTransitionBusy) return;
 
-  // Per-cue Listening bypass: when Listening is active, disable muting on any cue that is NOT
-  // AI-verified ("lrc" estimates and pre-AI "manual" marks) so Auto-Scan can hear ALL remaining
-  // swear words in the song — while still muting cues already locked by AI / AI + Adjusted!
+  // Per-cue Listening bypass: when Listening is active, disable muting ONLY on cues that still
+  // need AI scanning — keep muting AI-locked cues AND cues that already exhausted AI retries (fallback)!
   const listeningActive = typeof autoScanEnabled !== "undefined" && autoScanEnabled
     && typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive;
 
   const eligibleWindows = listeningActive
-    ? activeMuteWindows.filter((w) => isAiLockedSource(w.source))
+    ? activeMuteWindows.filter((w) => isCueSettledForListening(w))
     : activeMuteWindows;
 
   if (!lyricMuteEnabled || eligibleWindows.length === 0) {

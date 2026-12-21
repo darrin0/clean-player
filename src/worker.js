@@ -8,6 +8,7 @@ const MAX_AUDIO_BODY_BYTES = 1600000; // ~1.6 MB cap (supports up to ~16s of 16k
 const MAX_WINDOWS_PER_SONG = 60;
 const MAX_SINGLE_WINDOW_MS = 10000;
 const MERGE_OVERLAP_GAP_MS = 150;
+const MAX_AI_SCAN_ATTEMPTS = 2;
 
 const VALID_SOURCES = new Set(["lrc", "lrc-exact", "manual", "ai", "ai-adjusted"]);
 const SOURCE_PRIORITY = {
@@ -127,9 +128,12 @@ function sanitizeAndDedupeWindows(rawWindows) {
     const lineText = String(w.lineText || "").trim().slice(0, 140);
     const source = inferWindowSource(w, hasAiSibling);
     const calibrated = source !== "lrc";
+    const aiMissCount = isAiLockedSource(source)
+      ? 0
+      : Math.min(10, Math.max(0, Math.floor(Number(w.aiMissCount) || 0)));
     const id = String(w.id || `cue_${startMs}_${endMs}`).slice(0, 64);
 
-    valid.push({ id, word, startMs, endMs, lineText, source, calibrated });
+    valid.push({ id, word, startMs, endMs, lineText, source, calibrated, aiMissCount });
   }
 
   valid.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
@@ -148,8 +152,10 @@ function sanitizeAndDedupeWindows(rawWindows) {
         prev.endMs = w.endMs;
         prev.source = w.source;
         prev.calibrated = w.calibrated;
+        prev.aiMissCount = isAiLockedSource(w.source) ? 0 : w.aiMissCount;
       } else if (curPrio === prevPrio) {
         prev.endMs = Math.min(prev.startMs + MAX_SINGLE_WINDOW_MS, Math.max(prev.endMs, w.endMs));
+        prev.aiMissCount = Math.max(prev.aiMissCount || 0, w.aiMissCount || 0);
       }
       if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
         prev.word = prev.word === "swear"
@@ -177,7 +183,7 @@ function rowToRecord(row) {
     windows = [];
   }
   const allAiLocked = windows.length > 0
-    ? windows.every((w) => isAiLockedSource(w.source))
+    ? windows.every((w) => isAiLockedSource(w.source) || (Number(w.aiMissCount) || 0) >= MAX_AI_SCAN_ATTEMPTS)
     : Boolean(row.calibrated);
   return {
     songKey: row.song_key,
@@ -361,7 +367,10 @@ async function handlePostMute(request, env) {
   const incomingCalibrated = Boolean(body?.calibrated);
   const windows = sanitizeAndDedupeWindows(body?.windows);
   const incomingMaxPrio = windows.reduce((mx, w) => Math.max(mx, SOURCE_PRIORITY[w.source] || 1), 0);
-  const allIncomingAiLocked = windows.length > 0 && windows.every((w) => isAiLockedSource(w.source));
+  const incomingHasMissProgress = windows.some((w) => (Number(w.aiMissCount) || 0) > 0);
+  const allIncomingAiLocked = windows.length > 0 && windows.every(
+    (w) => isAiLockedSource(w.source) || (Number(w.aiMissCount) || 0) >= MAX_AI_SCAN_ATTEMPTS
+  );
   const calibratedFlag = (incomingCalibrated && windows.length === 0) || allIncomingAiLocked || windows.some((w) => w.source !== "lrc") ? 1 : 0;
 
   // Check existing row so raw uncalibrated LRC estimates never overwrite manual/AI timing
@@ -378,7 +387,8 @@ async function handlePostMute(request, env) {
       existingRec?.calibrated ? 2 : 1
     );
     // Preserve existing higher-priority calibrated/AI/manual data against pure raw LRC uploads
-    if (incomingMaxPrio <= 1 && !incomingCalibrated && existingMaxPrio >= 2) {
+    // (unless the incoming payload is updating AI retry miss counts on matching cues)
+    if (incomingMaxPrio <= 1 && !incomingCalibrated && !incomingHasMissProgress && existingMaxPrio >= 2) {
       return jsonResponse({
         ok: true,
         skipped: true,

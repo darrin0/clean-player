@@ -1,0 +1,419 @@
+// =========================================================
+// Core Configuration, Shared State, Filtering & MediaSession
+// =========================================================
+
+const CLIENT_ID = "4e43e68547654acb88ecb26145d83b46";
+const RSS_PROXY_URL = "https://clean-play-rss.tvstandselect.workers.dev";
+const REDIRECT_URI = window.location.origin + window.location.pathname;
+const SCOPES = [
+  "streaming",
+  "user-read-email",
+  "user-read-private",
+  "user-library-read",
+  "playlist-read-private",
+  "playlist-read-collaborative",
+  "playlist-modify-public",
+  "playlist-modify-private",
+  "user-modify-playback-state",
+  "user-read-playback-state"
+].join(" ");
+
+const RECENT_STORAGE_KEY = "clean_player_recent_tracks_v1";
+const CACHED_PLAYLISTS_KEY = "clean_player_cached_playlists_v1";
+const SKIN_STORAGE_KEY = "clean_player_skin_v1";
+const LYRIC_MUTE_STORAGE_KEY = "clean_player_lyric_mute_v1";
+const RSS_FEEDS_STORAGE_KEY = "clean_player_rss_feeds_v1";
+const RSS_RESUME_STORAGE_KEY = "clean_player_rss_resume_v1";
+const PODCAST_SPEED_STORAGE_KEY = "clean_player_podcast_speed_v1";
+const USER_VOLUME_STORAGE_KEY = "clean_player_user_volume_v1";
+
+const MAX_RECENT_TRACKS = 15;
+const LYRIC_LOOKAHEAD_MS = 1200;
+const LYRIC_TAIL_PAD_MS = 600;
+const PODCAST_SPEED_STEPS = [1.0, 1.25, 1.5, 1.75, 2.0];
+
+// Stem- and inflection-aware patterns catch common derivatives & mild symbol obfuscation without false positives on benign words
+const BLOCKED_WORD_PATTERNS = [
+  /\bmotherf[\*u@]ck(?:er|ers|ing|in|ed|s)?\b/i,
+  /\bf[\*u@]ck(?:er|ers|ing|in|ed|s|wit|tard)?\b/i,
+  /\bbullsh[\*i1]t(?:ting|ter|ters|ted|s)?\b/i,
+  /\bsh[\*i1]t(?:ty|tier|tiest|ting|ted|head|heads|hole|holes|s)?\b/i,
+  /\bb[\*i1]tch(?:es|ing|in|ed|y|ier|iest)?\b/i,
+  /\bassh[\*o0]le(?:s)?\b/i,
+  /\bbastard(?:s)?\b/i,
+  /\bslut(?:s|ty|tier)?\b/i,
+  /\bwhore(?:s|d|ing)?\b/i,
+  /\bdick(?:s|head|heads|wad)?\b/i,
+  /\bcock(?:s|sucker|suckers)?\b/i,
+  /\bpuss(?:y|ies)\b/i,
+  /\bc[\*u@]nt(?:s)?\b/i,
+  /\btwat(?:s)?\b/i,
+  /\bfagg?ot(?:s|ry)?\b/i,
+  /\bfag(?:s)?\b/i,
+  /\bretard(?:ed|s)?\b/i,
+  /\bhell\b/i
+];
+
+const BLOCKED_PODCAST_CATEGORIES = [
+  "nsfw", "explicit", "adult", "erotica", "pornography", "xxx"
+];
+
+// Shared mutable application state
+let accessToken = null;
+let currentUserId = null;
+let currentPlayingTrack = null;
+let deviceId = null;
+let targetPlaybackDeviceId = null;
+let player = null;
+let isPaused = true;
+let isMuted = false;
+let userVolume = loadUserVolumeFromStorage();
+let lyricMuteEnabled = loadLyricMuteSettingFromStorage();
+let lyricAutoMutedActive = false;
+let currentSyncedTrackUri = null;
+let syncedLyricLines = [];
+let shuffleEnabled = false;
+let repeatMode = "off";
+let autoExtendEnabled = true;
+let next3Collapsed = false;
+let isExtendingStation = false;
+let isAutoCuratingFromPlaylistEnd = false;
+let hasTriggeredEndOfPlaylistRadio = false;
+let playingFromPlaylistContext = false;
+let extendWave = 0;
+let isConnectingPlayer = false;
+let currentPlaylistId = null;
+let currentPlaylistName = "";
+let currentPlaylistUri = null;
+let currentPlaylistTracks = [];
+let currentPodcastShows = [];
+let currentPodcastEpisodes = [];
+let currentPodcastShowName = "";
+let selectedSpotifyShow = null;
+let podcastViewLevel = "shows"; // "shows" | "episodes"
+let rssSubMode = "rss";
+let savedRssFeeds = loadSavedRssFeedsFromStorage();
+let rssResumePositions = loadRssResumePositionsFromStorage();
+let lastRssResumeSaveMs = 0;
+let currentRssShows = [];
+let currentRssEpisodes = [];
+let selectedRssFeed = null;
+let rssViewLevel = "feeds"; // "feeds" | "episodes"
+let rssAudio = null;
+let currentRssEpisodeObj = null;
+let podcastPlaybackRate = loadPodcastSpeedFromStorage();
+let pendingDeletePlaylist = null;
+let pendingRenamePlaylist = null;
+let cachedPlaylists = loadCachedPlaylistsFromStorage();
+let curatedStationQuery = "";
+let curatedStationTitle = "";
+let curatedStationTracks = [];
+let activeQueueTracks = [];
+let activeQueueIndex = -1;
+let recentlyPlayedTracks = loadRecentTracksFromStorage();
+let trackLookupByUri = new Map();
+let currentDurationMs = 0;
+let currentPositionMs = 0;
+let isSeeking = false;
+let seekPollInterval = null;
+
+indexTracks(recentlyPlayedTracks);
+
+// --- Basic Storage Helpers ---
+function loadUserVolumeFromStorage() {
+  try {
+    const raw = Number(localStorage.getItem(USER_VOLUME_STORAGE_KEY));
+    return Number.isFinite(raw) && raw > 0 && raw <= 1 ? raw : 0.85;
+  } catch (e) {
+    return 0.85;
+  }
+}
+
+function saveUserVolumeToStorage(vol) {
+  const safe = Math.min(1, Math.max(0.05, Number(vol) || 0.85));
+  userVolume = safe;
+  try {
+    localStorage.setItem(USER_VOLUME_STORAGE_KEY, String(safe));
+  } catch (e) {}
+}
+
+function loadLyricMuteSettingFromStorage() {
+  try {
+    const raw = localStorage.getItem(LYRIC_MUTE_STORAGE_KEY);
+    return raw === null ? true : raw === "true";
+  } catch (e) {
+    return true;
+  }
+}
+
+function saveLyricMuteSettingToStorage(val) {
+  try {
+    localStorage.setItem(LYRIC_MUTE_STORAGE_KEY, String(Boolean(val)));
+  } catch (e) {}
+}
+
+function loadPodcastSpeedFromStorage() {
+  try {
+    const raw = Number(localStorage.getItem(PODCAST_SPEED_STORAGE_KEY));
+    return PODCAST_SPEED_STEPS.includes(raw) ? raw : 1.0;
+  } catch (e) {
+    return 1.0;
+  }
+}
+
+function savePodcastSpeedToStorage(rate) {
+  try {
+    localStorage.setItem(PODCAST_SPEED_STORAGE_KEY, String(rate));
+  } catch (e) {}
+}
+
+function loadSavedRssFeedsFromStorage() {
+  try {
+    const raw = localStorage.getItem(RSS_FEEDS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((f) => f && f.feedUrl && f.name) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveRssFeedsToStorage(feeds) {
+  try {
+    localStorage.setItem(RSS_FEEDS_STORAGE_KEY, JSON.stringify((feeds || []).slice(0, 40)));
+  } catch (e) {}
+}
+
+function loadRssResumePositionsFromStorage() {
+  try {
+    const raw = localStorage.getItem(RSS_RESUME_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveRssResumePosition(uri, seconds) {
+  if (!uri) return;
+  const sec = Math.floor(Number(seconds) || 0);
+  if (sec < 5) {
+    delete rssResumePositions[uri];
+  } else {
+    rssResumePositions[uri] = { sec, updatedAt: Date.now() };
+    // Keep only the 60 most recently updated episode timestamps
+    const entries = Object.entries(rssResumePositions);
+    if (entries.length > 60) {
+      entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+      rssResumePositions = Object.fromEntries(entries.slice(0, 60));
+    }
+  }
+  try {
+    localStorage.setItem(RSS_RESUME_STORAGE_KEY, JSON.stringify(rssResumePositions));
+  } catch (e) {}
+}
+
+function getRssResumeSeconds(uri) {
+  if (!uri || !rssResumePositions[uri]) return 0;
+  return Number(rssResumePositions[uri].sec) || 0;
+}
+
+function loadCachedPlaylistsFromStorage() {
+  try {
+    const raw = localStorage.getItem(CACHED_PLAYLISTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((pl) => pl && pl.id && pl.name) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveCachedPlaylistsToStorage(list) {
+  try {
+    localStorage.setItem(CACHED_PLAYLISTS_KEY, JSON.stringify(list || []));
+  } catch (e) {}
+}
+
+function loadRecentTracksFromStorage() {
+  try {
+    const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((t) => t && t.uri) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveRecentTracksToStorage() {
+  try {
+    localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentlyPlayedTracks.slice(0, MAX_RECENT_TRACKS)));
+  } catch (e) {}
+}
+
+// --- Filtering & Formatting Utilities ---
+function isEpisodeUri(uri) {
+  return typeof uri === "string" && uri.startsWith("spotify:episode:");
+}
+
+function isRssEpisodeUri(uri) {
+  return typeof uri === "string" && uri.startsWith("rss:episode:");
+}
+
+function isExplicitFlagged(val) {
+  if (val === true) return true;
+  const s = String(val || "").toLowerCase().trim();
+  return s === "true" || s === "yes" || s === "explicit";
+}
+
+function containsBlockedWord(text) {
+  if (!text) return false;
+  const str = String(text);
+  return BLOCKED_WORD_PATTERNS.some((rx) => rx.test(str));
+}
+
+function isSafePodcastMetadata({ explicit = false, title = "", author = "", categories = [] }) {
+  if (isExplicitFlagged(explicit)) return false;
+  if (containsBlockedWord(title) || containsBlockedWord(author)) {
+    return false;
+  }
+  const catList = Array.isArray(categories) ? categories : [categories];
+  const badCat = catList.some((c) => {
+    const cl = String(c || "").toLowerCase();
+    return BLOCKED_PODCAST_CATEGORIES.some((bc) => cl.includes(bc));
+  });
+  return !badCat;
+}
+
+function isCleanTrack(track) {
+  return Boolean(track && track.uri && track.explicit !== true && !containsBlockedWord(track.name || ""));
+}
+
+function indexTracks(tracks) {
+  (tracks || []).forEach((t) => {
+    if (t && t.uri) {
+      const existing = trackLookupByUri.get(t.uri);
+      trackLookupByUri.set(t.uri, existing ? { ...existing, ...t } : t);
+    }
+  });
+}
+
+function formatDuration(ms) {
+  if (typeof ms !== "number" || Number.isNaN(ms) || ms < 0) return "0:00";
+  const totalSec = Math.floor(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (m) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[m]));
+}
+
+function getActiveTargetDeviceId() {
+  return targetPlaybackDeviceId || deviceId;
+}
+
+function isUsingRemoteSpeaker() {
+  return Boolean(targetPlaybackDeviceId && deviceId && targetPlaybackDeviceId !== deviceId);
+}
+
+function setStatus(text) {
+  const el = document.getElementById("status");
+  if (el) el.textContent = text;
+}
+
+function showError(msg, isLogin = false) {
+  const box = document.getElementById(isLogin ? "login-error" : "error-banner");
+  if (!box) return;
+  box.textContent = msg;
+  box.style.display = "block";
+}
+
+function clearError() {
+  const box = document.getElementById("error-banner");
+  if (!box) return;
+  box.textContent = "";
+  box.style.display = "none";
+}
+
+function setPlayPauseButtonState(paused) {
+  const btn = document.getElementById("play-pause-btn");
+  if (!btn) return;
+  if (paused) {
+    btn.setAttribute("aria-label", "Play");
+    btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>`;
+  } else {
+    btn.setAttribute("aria-label", "Pause");
+    btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z"/></svg>`;
+  }
+}
+
+// --- Media Session API (lock-screen & Bluetooth/headphone controls, zero album art) ---
+function updateMediaSessionMetadata(track) {
+  if (!("mediaSession" in navigator) || !track) return;
+  try {
+    const artist = (track.artists || []).map((a) => a.name).join(", ") || "Clean Play";
+    const album = track.album?.name || "Clean Play";
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track.name || "Clean Play",
+      artist,
+      album,
+      artwork: []
+    });
+  } catch (e) {}
+}
+
+function updateMediaSessionPlaybackState(paused, posMs, durMs) {
+  if (!("mediaSession" in navigator)) return;
+  try {
+    navigator.mediaSession.playbackState = paused ? "paused" : "playing";
+    if (typeof navigator.mediaSession.setPositionState === "function" && durMs > 0) {
+      navigator.mediaSession.setPositionState({
+        duration: Math.max(0, durMs / 1000),
+        playbackRate: currentRssEpisodeObj ? podcastPlaybackRate : 1.0,
+        position: Math.min(Math.max(0, posMs / 1000), Math.max(0, durMs / 1000))
+      });
+    }
+  } catch (e) {}
+}
+
+function initMediaSessionHandlers() {
+  if (!("mediaSession" in navigator)) return;
+  const safeSet = (action, fn) => {
+    try {
+      navigator.mediaSession.setActionHandler(action, fn);
+    } catch (e) {}
+  };
+  safeSet("play", () => {
+    if (isPaused) togglePlayPause();
+  });
+  safeSet("pause", () => {
+    if (!isPaused) togglePlayPause();
+  });
+  safeSet("previoustrack", () => {
+    if (currentRssEpisodeObj) playPrevRssEpisode();
+    else if (player) player.previousTrack();
+  });
+  safeSet("nexttrack", () => {
+    if (currentRssEpisodeObj) playNextRssEpisode();
+    else if (player) player.nextTrack();
+  });
+  safeSet("seekbackward", (details) => {
+    const offset = details && details.seekOffset ? -Math.abs(details.seekOffset) : -10;
+    stepSeekBySeconds(offset);
+  });
+  safeSet("seekforward", (details) => {
+    const offset = details && details.seekOffset ? Math.abs(details.seekOffset) : 10;
+    stepSeekBySeconds(offset);
+  });
+  safeSet("seekto", (details) => {
+    if (details && typeof details.seekTime === "number") {
+      commitSeekPosition(details.seekTime * 1000);
+    }
+  });
+}

@@ -1,0 +1,318 @@
+// =========================================================
+// UI Navigation, Theme Skins, Event Wiring & App Boot
+// =========================================================
+
+function applySkin(skinName) {
+  const allowed = ["dark", "light", "3d", "girly"];
+  const chosen = allowed.includes(skinName) ? skinName : "dark";
+  document.body.setAttribute("data-skin", chosen);
+  const selectEl = document.getElementById("skin-select");
+  if (selectEl && selectEl.value !== chosen) {
+    selectEl.value = chosen;
+  }
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  const themeColors = {
+    dark: "#121212",
+    light: "#f4f6f8",
+    "3d": "#0e1117",
+    girly: "#fff5f8",
+  };
+  if (themeMeta && themeColors[chosen]) {
+    themeMeta.setAttribute("content", themeColors[chosen]);
+  }
+  try {
+    localStorage.setItem(SKIN_STORAGE_KEY, chosen);
+  } catch (e) {}
+}
+
+function initSavedSkin() {
+  let saved = "dark";
+  try {
+    saved = localStorage.getItem(SKIN_STORAGE_KEY) || "dark";
+  } catch (e) {
+    saved = "dark";
+  }
+  applySkin(saved);
+}
+
+function registerPwaServiceWorker() {
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    });
+  }
+}
+
+function updateNetworkBanner() {
+  const banner = document.getElementById("offline-banner");
+  if (!banner) return;
+  banner.style.display = navigator.onLine ? "none" : "block";
+}
+
+function setActiveTab(tabName) {
+  clearError();
+  const playlistsTab = document.getElementById("tab-playlists-btn");
+  const searchTab = document.getElementById("tab-search-btn");
+  const podcastsTab = document.getElementById("tab-podcasts-btn");
+  const radioTab = document.getElementById("tab-radio-btn");
+  const recentTab = document.getElementById("tab-recent-btn");
+
+  const playlistsView = document.getElementById("playlists-view");
+  const searchView = document.getElementById("search-view");
+  const podcastsView = document.getElementById("podcasts-view");
+  const radioView = document.getElementById("radio-view");
+  const recentView = document.getElementById("recent-view");
+
+  playlistsTab.className = tabName === "playlists" ? "active-toggle" : "secondary";
+  searchTab.className = tabName === "search" ? "active-toggle" : "secondary";
+  podcastsTab.className = tabName === "podcasts" ? "active-toggle" : "secondary";
+  radioTab.className = tabName === "radio" ? "active-toggle" : "secondary";
+  recentTab.className = tabName === "recent" ? "active-toggle" : "secondary";
+
+  playlistsView.style.display = tabName === "playlists" ? "block" : "none";
+  searchView.style.display = tabName === "search" ? "block" : "none";
+  podcastsView.style.display = tabName === "podcasts" ? "block" : "none";
+  radioView.style.display = tabName === "radio" ? "block" : "none";
+  recentView.style.display = tabName === "recent" ? "block" : "none";
+
+  if (tabName === "search") {
+    document.getElementById("search-input").focus();
+  } else if (tabName === "podcasts") {
+    setPodcastSubMode(rssSubMode);
+  } else if (tabName === "radio") {
+    document.getElementById("radio-input").focus();
+  } else if (tabName === "recent") {
+    renderRecentTracks();
+  }
+}
+
+window.addEventListener("online", () => {
+  updateNetworkBanner();
+  if (!deviceId && typeof Spotify !== "undefined" && Spotify.Player) {
+    initSpotifyPlayer();
+  }
+});
+window.addEventListener("offline", updateNetworkBanner);
+
+// --- Initial UI State & Event Wiring ---
+initSavedSkin();
+updateLyricMuteButton();
+updateMuteButton();
+setPlayPauseButtonState(true);
+updateSpeedButton();
+syncRssNavButtons();
+syncSpotifyPodcastNavButtons();
+initMediaSessionHandlers();
+registerPwaServiceWorker();
+updateNetworkBanner();
+
+document.getElementById("skin-select").onchange = (e) => {
+  applySkin(e.target.value);
+};
+
+const seekSlider = document.getElementById("seek-slider");
+seekSlider.addEventListener("input", () => {
+  isSeeking = true;
+  const val = Number(seekSlider.value) || 0;
+  document.getElementById("seek-elapsed").textContent = formatDuration(val);
+});
+seekSlider.addEventListener("change", async () => {
+  const val = Number(seekSlider.value) || 0;
+  isSeeking = false;
+  await commitSeekPosition(val);
+});
+document.getElementById("seek-back-10-btn").onclick = () => stepSeekBySeconds(-10);
+document.getElementById("seek-fwd-10-btn").onclick = () => stepSeekBySeconds(10);
+document.getElementById("speed-btn").onclick = cyclePodcastSpeed;
+document.getElementById("lyric-mute-btn").onclick = toggleLyricMute;
+document.getElementById("toggle-next3-btn").onclick = toggleNext3Box;
+document.getElementById("now-details-btn").onclick = () => {
+  if (currentPlayingTrack) openSongDetails(currentPlayingTrack);
+};
+
+document.getElementById("login-btn").onclick = redirectToSpotifyAuth;
+document.getElementById("devices-btn").onclick = openDevicesModal;
+document.getElementById("close-devices-btn").onclick = closeDevicesModal;
+document.getElementById("devices-modal").onclick = (e) => {
+  if (e.target.id === "devices-modal") closeDevicesModal();
+};
+document.getElementById("tab-playlists-btn").onclick = () => setActiveTab("playlists");
+document.getElementById("tab-search-btn").onclick = () => setActiveTab("search");
+document.getElementById("tab-podcasts-btn").onclick = () => setActiveTab("podcasts");
+document.getElementById("tab-radio-btn").onclick = () => setActiveTab("radio");
+document.getElementById("tab-recent-btn").onclick = () => setActiveTab("recent");
+document.getElementById("clear-recent-btn").onclick = clearRecentTracks;
+document.getElementById("new-playlist-btn").onclick = openCreatePlaylistModal;
+document.getElementById("back-btn").onclick = loadPlaylists;
+document.getElementById("refresh-btn").onclick = loadPlaylists;
+
+// Create Playlist Modal wiring
+document.getElementById("close-create-modal-btn").onclick = closeCreatePlaylistModal;
+document.getElementById("cancel-create-playlist-btn").onclick = closeCreatePlaylistModal;
+document.getElementById("create-playlist-form").onsubmit = confirmCreatePlaylist;
+document.getElementById("create-playlist-modal").onclick = (e) => {
+  if (e.target.id === "create-playlist-modal") closeCreatePlaylistModal();
+};
+
+// Podcasts wiring
+document.getElementById("mode-rss-podcasts-btn").onclick = () => setPodcastSubMode("rss");
+document.getElementById("mode-spotify-podcasts-btn").onclick = () => setPodcastSubMode("spotify");
+document.getElementById("rss-podcast-search-form").onsubmit = (e) => {
+  e.preventDefault();
+  searchCleanRssPodcasts(document.getElementById("rss-podcast-search-input").value);
+};
+document.getElementById("rss-feed-add-form").onsubmit = (e) => {
+  e.preventDefault();
+  const rawUrl = (document.getElementById("rss-feed-url-input").value || "").trim();
+  if (rawUrl) {
+    openRssFeedEpisodes(rawUrl, "Custom RSS Feed");
+  }
+};
+document.getElementById("rss-star-btn").onclick = () => {
+  if (rssViewLevel === "episodes" && selectedRssFeed) {
+    toggleFavoriteRssFeed(selectedRssFeed);
+  } else {
+    loadSavedRssFeedsView();
+  }
+};
+document.getElementById("rss-open-btn").onclick = () => {
+  if (selectedRssFeed && selectedRssFeed.feedUrl) {
+    openRssFeedEpisodes(selectedRssFeed.feedUrl, selectedRssFeed.name, selectedRssFeed.publisher);
+  }
+};
+document.getElementById("rss-back-btn").onclick = loadSavedRssFeedsView;
+document.getElementById("podcast-search-form").onsubmit = (e) => {
+  e.preventDefault();
+  searchPodcastShows(document.getElementById("podcast-search-input").value);
+};
+document.getElementById("podcast-saved-btn").onclick = loadSavedPodcasts;
+document.getElementById("podcast-open-btn").onclick = () => {
+  if (selectedSpotifyShow && selectedSpotifyShow.id) {
+    loadShowEpisodes(selectedSpotifyShow.id, selectedSpotifyShow.name, selectedSpotifyShow.publisher || "");
+  }
+};
+document.getElementById("podcast-back-btn").onclick = () => {
+  podcastViewLevel = "shows";
+  document.getElementById("podcast-section-title").textContent = "Podcast Shows";
+  syncSpotifyPodcastNavButtons();
+  renderPodcastShows(currentPodcastShows, document.getElementById("podcast-results"));
+};
+
+// Playback & modal controls
+document.getElementById("auto-extend-btn").onclick = toggleAutoExtend;
+document.getElementById("shuffle-btn").onclick = toggleShuffle;
+document.getElementById("repeat-btn").onclick = toggleRepeatMode;
+document.getElementById("mute-btn").onclick = toggleMute;
+document.getElementById("close-modal-btn").onclick = closePlaylistModal;
+document.getElementById("playlist-modal").onclick = (e) => {
+  if (e.target.id === "playlist-modal") closePlaylistModal();
+};
+document.getElementById("close-rename-modal-btn").onclick = closeRenamePlaylistModal;
+document.getElementById("cancel-rename-playlist-btn").onclick = closeRenamePlaylistModal;
+document.getElementById("rename-playlist-form").onsubmit = confirmRenamePlaylist;
+document.getElementById("rename-playlist-modal").onclick = (e) => {
+  if (e.target.id === "rename-playlist-modal") closeRenamePlaylistModal();
+};
+document.getElementById("close-delete-modal-btn").onclick = closeDeletePlaylistModal;
+document.getElementById("cancel-delete-playlist-btn").onclick = closeDeletePlaylistModal;
+document.getElementById("confirm-delete-playlist-btn").onclick = confirmDeletePlaylist;
+document.getElementById("delete-playlist-modal").onclick = (e) => {
+  if (e.target.id === "delete-playlist-modal") closeDeletePlaylistModal();
+};
+document.getElementById("close-details-btn").onclick = closeDetailsModal;
+document.getElementById("details-modal").onclick = (e) => {
+  if (e.target.id === "details-modal") closeDetailsModal();
+};
+document.getElementById("search-form").onsubmit = (e) => {
+  e.preventDefault();
+  searchSongs(document.getElementById("search-input").value);
+};
+document.getElementById("radio-form").onsubmit = (e) => {
+  e.preventDefault();
+  curateRadioStation(document.getElementById("radio-input").value);
+};
+document.querySelectorAll(".chip-btn").forEach((btn) => {
+  btn.onclick = () => {
+    const val = btn.getAttribute("data-radio") || "";
+    document.getElementById("radio-input").value = val;
+    curateRadioStation(val, `${btn.textContent} Radio`);
+  };
+});
+document.getElementById("play-station-btn").onclick = () => {
+  if (curatedStationTracks.length) {
+    playTrackList(curatedStationTracks, 0, { preserveStation: true });
+  }
+};
+document.getElementById("more-station-btn").onclick = () => extendCuratedStation(false);
+document.getElementById("save-station-btn").onclick = saveCuratedStationAsPlaylist;
+document.getElementById("retry-audio-btn").onclick = () => {
+  isConnectingPlayer = false;
+  clearError();
+  initSpotifyPlayer();
+};
+
+// Safe logout: remove only Spotify/PKCE credentials while preserving RSS feeds, skin, speed, and history
+document.getElementById("logout-btn").onclick = () => {
+  clearSpotifyAuthStorage();
+  window.location.href = REDIRECT_URI;
+};
+
+document.getElementById("play-pause-btn").onclick = togglePlayPause;
+document.getElementById("prev-btn").onclick = () => {
+  if (currentRssEpisodeObj) playPrevRssEpisode();
+  else if (player) player.previousTrack();
+};
+document.getElementById("next-btn").onclick = () => {
+  if (currentRssEpisodeObj) playNextRssEpisode();
+  else if (player) player.nextTrack();
+};
+
+// --- Boot: verify OAuth state on callback, restore session, and connect the audio player ---
+(async function init() {
+  const params = new URLSearchParams(window.location.search);
+  const authError = params.get("error");
+  if (authError) {
+    showError("Spotify login canceled or denied: " + authError, true);
+  }
+
+  const code = params.get("code");
+  const returnedState = params.get("state");
+  if (code) {
+    if (!verifyOAuthState(returnedState)) {
+      window.history.replaceState({}, document.title, REDIRECT_URI);
+      showError("Login verification failed (OAuth state mismatch). Please tap Connect Spotify again.", true);
+    } else {
+      await exchangeCodeForToken(code);
+    }
+  }
+
+  accessToken = await getValidToken();
+  if (accessToken) {
+    document.getElementById("login-screen").style.display = "none";
+    document.getElementById("app").style.display = "block";
+    document.getElementById("logout-btn").style.display = "inline-block";
+    document.getElementById("devices-btn").style.display = "inline-block";
+
+    if (typeof Spotify !== "undefined" && Spotify.Player) {
+      initSpotifyPlayer();
+    }
+
+    setTimeout(() => {
+      if (!deviceId) {
+        if (!navigator.onLine) {
+          setStatus("Offline mode: Reconnect to stream Spotify audio");
+        } else if (window.__sdkLoadFailed) {
+          setStatus("Step 1/3 failed: sdk.scdn.co blocked or unreachable");
+          showError("Failed to load sdk.scdn.co. Verify sdk.scdn.co and scdn.co in Family Link and NextDNS.");
+        } else if (!window.__sdkScriptLoaded) {
+          setStatus("Step 1/3 still loading sdk.scdn.co...");
+        } else {
+          setStatus("Step 2/3 stalled: SDK loaded, waiting for 'ready' event");
+          showError("SDK script loaded, but Spotify device did not report 'ready'. Tap Retry Audio or check NextDNS logs for blocked *.spotify.com / *.scdn.co requests.");
+        }
+      }
+    }, 7000);
+
+    loadPlaylists();
+  }
+})();

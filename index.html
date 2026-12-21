@@ -5,27 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#0f1012" />
+  <meta name="theme-color" content="#111214" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./styles.css" />
   <title>Clean Play</title>
 </head>
 <body data-skin="dark">
 
+  <!-- Compact Single-Row Top Header -->
   <header>
     <div class="header-inner">
-      <div class="brand-wrap">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
-        </span>
-        <h1>Clean Play</h1>
-      </div>
+      <h1>Clean Play</h1>
       <div class="header-actions">
-        <select id="skin-select" class="skin-select" aria-label="Choose visual skin">
-          <option value="dark">Skin: Dark</option>
-          <option value="light">Skin: Light</option>
-          <option value="3d">Skin: 3D Tactile</option>
-          <option value="girly">Skin: Girly</option>
+        <select id="skin-select" class="skin-select" aria-label="Choose theme">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="3d">3D</option>
+          <option value="girly">Girly</option>
         </select>
         <button id="devices-btn" class="secondary" style="display:none;">Speakers</button>
         <button id="logout-btn" class="secondary" style="display:none;">Log Out</button>
@@ -38,21 +34,12 @@
       Offline mode: Player UI and cached lists are loaded, but Spotify streaming and search require an internet connection.
     </div>
 
+    <!-- Clean, Minimal Sign-In Screen -->
     <div id="login-screen">
-      <div class="login-card">
-        <div class="login-emblem" aria-hidden="true">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
-        </div>
-        <h2>Sign in to Spotify</h2>
-        <p>Focused, audio-only playback for playlists, clean podcasts, and auto-curated stations.</p>
-        <div class="login-pillars">
-          <span class="pillar-chip">Zero Album Art</span>
-          <span class="pillar-chip">Synced Lyric Mute</span>
-          <span class="pillar-chip">Clean RSS Podcasts</span>
-        </div>
-        <div id="login-error" class="error-box" role="alert" style="display:none; text-align:left;"></div>
-        <button id="login-btn">Connect Spotify</button>
-      </div>
+      <h2>Sign in to Spotify</h2>
+      <p>Play your playlists, clean podcasts, and curated stations with zero album art or video.</p>
+      <div id="login-error" class="error-box" role="alert" style="display:none; text-align:left;"></div>
+      <button id="login-btn">Connect Spotify</button>
     </div>
 
     <!-- Main authenticated workspace: tabbed views for Playlists, Search, Podcasts, Radio, and Recent -->
@@ -99,8 +86,8 @@
       </div>
 
       <div id="podcasts-view" style="display:none;">
-        <div class="action-row" style="margin-bottom:10px;">
-          <button id="mode-rss-podcasts-btn" class="active-toggle">RSS Feeds (Speed + Clean Filter)</button>
+        <div class="action-row" style="margin-bottom:8px;">
+          <button id="mode-rss-podcasts-btn" class="active-toggle">RSS Feeds</button>
           <button id="mode-spotify-podcasts-btn" class="secondary">Spotify Podcasts</button>
         </div>
 
@@ -295,9 +282,19 @@
     </div>
   </div>
 
-  <!-- Fixed ergonomic bottom audio bar: Now Playing -> Scrubber -> Primary Transport -> Utility Pills -> Collapsible Queue -->
+  <!-- Fixed bottom player bar: Up Next at top, Now Playing + Scrubber + Secondary Toggles in middle, prominent Prev / Play-Pause / Next anchored at the very bottom -->
   <div id="player-bar" class="player-bar" role="region" aria-label="Audio Player">
     <div class="player-inner">
+      <div id="up-next-box" class="up-next-box">
+        <div class="up-next-header">
+          <div class="up-next-label">Up Next</div>
+          <button id="toggle-next3-btn" type="button" class="up-next-toggle-btn">Hide</button>
+        </div>
+        <div id="up-next-list" class="up-next-list">
+          <div class="up-next-item" style="cursor:default;">No upcoming tracks queued yet</div>
+        </div>
+      </div>
+
       <div class="now-playing-row">
         <div class="now-playing">
           <div id="track-name" class="now-title">Select a playlist, song, podcast, or station</div>
@@ -323,8 +320,16 @@
         </button>
       </div>
 
-      <div class="transport-row">
+      <div class="utility-row">
         <button id="shuffle-btn" class="secondary">Shuffle: Off</button>
+        <button id="repeat-btn" class="secondary">Repeat: Off</button>
+        <button id="lyric-mute-btn" class="active-toggle">Lyric Mute: On</button>
+        <button id="auto-extend-btn" class="active-toggle">Auto-Mix: On</button>
+        <button id="speed-btn" class="secondary" style="display:none;">Speed: 1.0x</button>
+        <button id="mute-btn" class="secondary" aria-label="Mute"></button>
+      </div>
+
+      <div class="transport-row">
         <button id="prev-btn" class="secondary transport-nav" aria-label="Previous track">
           <svg class="icon" viewBox="0 0 24 24"><path d="M6 5h2.5v14H6V5zm3.5 7 9.5 7V5l-9.5 7z"/></svg>
         </button>
@@ -334,24 +339,6 @@
         <button id="next-btn" class="secondary transport-nav" aria-label="Next track">
           <svg class="icon" viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5V5zM5 19l9.5-7L5 5v14z"/></svg>
         </button>
-        <button id="repeat-btn" class="secondary">Repeat: Off</button>
-      </div>
-
-      <div class="utility-row">
-        <button id="lyric-mute-btn" class="active-toggle">Lyric Mute: On</button>
-        <button id="auto-extend-btn" class="active-toggle">Auto-Mix: On</button>
-        <button id="speed-btn" class="secondary" style="display:none;">Speed: 1.0x</button>
-        <button id="mute-btn" class="secondary" aria-label="Mute"></button>
-      </div>
-
-      <div id="up-next-box" class="up-next-box">
-        <div class="up-next-header">
-          <div class="up-next-label">Up Next (Tap to Play)</div>
-          <button id="toggle-next3-btn" type="button" class="up-next-toggle-btn">Hide</button>
-        </div>
-        <div id="up-next-list" class="up-next-list">
-          <div class="up-next-item" style="cursor:default;">No upcoming tracks queued yet</div>
-        </div>
       </div>
     </div>
   </div>

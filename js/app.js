@@ -49,8 +49,12 @@ function updateNetworkBanner() {
   banner.style.display = navigator.onLine ? "none" : "block";
 }
 
-function setActiveTab(tabName) {
+function setActiveTab(tabName, opts = {}) {
   clearError();
+  activeTabName = tabName;
+  if (!opts.skipSave) {
+    saveNavState({ tab: tabName });
+  }
   const playlistsTab = document.getElementById("tab-playlists-btn");
   const searchTab = document.getElementById("tab-search-btn");
   const podcastsTab = document.getElementById("tab-podcasts-btn");
@@ -81,15 +85,97 @@ function setActiveTab(tabName) {
   radioView.style.display = tabName === "radio" ? "block" : "none";
   recentView.style.display = tabName === "recent" ? "block" : "none";
 
-  if (tabName === "search") {
-    document.getElementById("search-input").focus();
-  } else if (tabName === "podcasts") {
-    setPodcastSubMode(rssSubMode);
+  if (tabName === "playlists" && !opts.skipLoad) {
+    if (!currentPlaylistId && document.getElementById("list-container").children.length === 0) {
+      loadPlaylists(Boolean(opts.skipSave));
+    }
+  } else if (tabName === "search") {
+    if (!opts.skipFocus) document.getElementById("search-input").focus();
+  } else if (tabName === "podcasts" && !opts.skipLoad) {
+    setPodcastSubMode(rssSubMode, Boolean(opts.skipSave));
   } else if (tabName === "radio") {
-    document.getElementById("radio-input").focus();
+    if (!opts.skipFocus) document.getElementById("radio-input").focus();
   } else if (tabName === "recent") {
     renderRecentTracks();
   }
+}
+
+// Restore the exact tab and sub-page the user was viewing before refreshing
+async function restoreSavedNavigationView() {
+  const nav = loadNavState();
+  const savedTab = ["playlists", "search", "podcasts", "radio", "recent"].includes(nav.tab)
+    ? nav.tab
+    : "playlists";
+
+  if (savedTab === "playlists") {
+    setActiveTab("playlists", { skipSave: true, skipLoad: true, skipFocus: true });
+    if (nav.playlistId && nav.playlistName) {
+      await loadPlaylistTracks(nav.playlistId, nav.playlistName, nav.playlistUri || null);
+      fetchUserPlaylists().catch(() => {});
+    } else {
+      await loadPlaylists(true);
+    }
+    return;
+  }
+
+  // Silently prime playlists/user profile in background for Add-to-Playlist modal
+  fetchUserPlaylists().catch(() => {});
+
+  if (savedTab === "search") {
+    setActiveTab("search", { skipSave: true, skipFocus: true });
+    if (nav.searchQuery) {
+      document.getElementById("search-input").value = nav.searchQuery;
+      await searchSongs(nav.searchQuery);
+    }
+    return;
+  }
+
+  if (savedTab === "podcasts") {
+    const subMode = nav.rssSubMode === "spotify" ? "spotify" : "rss";
+    rssSubMode = subMode;
+    setActiveTab("podcasts", { skipSave: true, skipLoad: true, skipFocus: true });
+    document.getElementById("mode-rss-podcasts-btn").className = subMode === "rss" ? "active-toggle" : "secondary";
+    document.getElementById("mode-spotify-podcasts-btn").className = subMode === "spotify" ? "active-toggle" : "secondary";
+    document.getElementById("rss-podcast-panel").style.display = subMode === "rss" ? "block" : "none";
+    document.getElementById("spotify-podcast-panel").style.display = subMode === "spotify" ? "block" : "none";
+
+    if (subMode === "rss") {
+      if (nav.rssViewLevel === "episodes" && nav.rssFeed && nav.rssFeed.feedUrl) {
+        await openRssFeedEpisodes(nav.rssFeed.feedUrl, nav.rssFeed.name || "RSS Podcast", nav.rssFeed.publisher || "RSS Feed");
+      } else if (nav.rssSearchQuery) {
+        document.getElementById("rss-podcast-search-input").value = nav.rssSearchQuery;
+        await searchCleanRssPodcasts(nav.rssSearchQuery);
+      } else {
+        loadSavedRssFeedsView();
+      }
+    } else {
+      if (nav.podcastViewLevel === "episodes" && nav.spotifyShow && nav.spotifyShow.id) {
+        await loadShowEpisodes(nav.spotifyShow.id, nav.spotifyShow.name || "Podcast", nav.spotifyShow.publisher || "");
+      } else if (nav.podcastSearchQuery) {
+        document.getElementById("podcast-search-input").value = nav.podcastSearchQuery;
+        await searchPodcastShows(nav.podcastSearchQuery);
+      } else {
+        await loadSavedPodcasts();
+      }
+    }
+    return;
+  }
+
+  if (savedTab === "radio") {
+    setActiveTab("radio", { skipSave: true, skipFocus: true });
+    if (nav.radioQuery) {
+      document.getElementById("radio-input").value = nav.radioQuery;
+      await curateRadioStation(nav.radioQuery, nav.radioTitle || "");
+    }
+    return;
+  }
+
+  if (savedTab === "recent") {
+    setActiveTab("recent", { skipSave: true, skipFocus: true });
+    return;
+  }
+
+  await loadPlaylists(true);
 }
 
 window.addEventListener("online", () => {
@@ -199,6 +285,7 @@ document.getElementById("podcast-open-btn").onclick = () => {
 };
 document.getElementById("podcast-back-btn").onclick = () => {
   podcastViewLevel = "shows";
+  saveNavState({ tab: "podcasts", rssSubMode: "spotify", podcastViewLevel: "shows", spotifyShow: null });
   document.getElementById("podcast-section-title").textContent = "Podcast Shows";
   syncSpotifyPodcastNavButtons();
   renderPodcastShows(currentPodcastShows, document.getElementById("podcast-results"));
@@ -257,9 +344,10 @@ document.getElementById("retry-audio-btn").onclick = () => {
   initSpotifyPlayer();
 };
 
-// Safe logout: remove only Spotify/PKCE credentials while preserving RSS feeds, skin, speed, and history
+// Safe logout: remove only Spotify/PKCE credentials and nav state while preserving RSS feeds, skin, speed, and history
 document.getElementById("logout-btn").onclick = () => {
   clearSpotifyAuthStorage();
+  try { localStorage.removeItem(NAV_STATE_STORAGE_KEY); } catch (e) {}
   window.location.href = REDIRECT_URI;
 };
 
@@ -332,6 +420,6 @@ document.addEventListener("keydown", (e) => {
       }
     }, 7000);
 
-    loadPlaylists();
+    await restoreSavedNavigationView();
   }
 })();

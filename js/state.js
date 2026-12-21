@@ -26,6 +26,7 @@ const RSS_FEEDS_STORAGE_KEY = "clean_player_rss_feeds_v1";
 const RSS_RESUME_STORAGE_KEY = "clean_player_rss_resume_v1";
 const PODCAST_SPEED_STORAGE_KEY = "clean_player_podcast_speed_v1";
 const USER_VOLUME_STORAGE_KEY = "clean_player_user_volume_v1";
+const NAV_STATE_STORAGE_KEY = "clean_player_nav_state_v1";
 
 const MAX_RECENT_TRACKS = 15;
 const LYRIC_LOOKAHEAD_MS = 1200;
@@ -90,6 +91,7 @@ let lastContinuationRecoveryMs = 0;
 let sessionPlayedUris = new Set();
 let spotifyEnqueuedIndex = 0; // Exclusive index in activeQueueTracks already sent to Spotify's live queue
 let playingQueueSourceType = "none"; // "playlist" | "station" | "search" | "recent" | "podcast" | "rss" | "none"
+let activeTabName = "playlists";
 let currentPlaylistId = null;
 let currentPlaylistName = "";
 let currentPlaylistUri = null;
@@ -254,6 +256,25 @@ function loadRecentTracksFromStorage() {
 function saveRecentTracksToStorage() {
   try {
     localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentlyPlayedTracks.slice(0, MAX_RECENT_TRACKS)));
+  } catch (e) {}
+}
+
+// Persist current view/page so refreshing returns the user to the exact tab & sub-page they were viewing
+function loadNavState() {
+  try {
+    const raw = localStorage.getItem(NAV_STATE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveNavState(patch) {
+  try {
+    const current = loadNavState();
+    const merged = { ...current, ...(patch || {}) };
+    localStorage.setItem(NAV_STATE_STORAGE_KEY, JSON.stringify(merged));
   } catch (e) {}
 }
 

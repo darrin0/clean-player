@@ -498,6 +498,7 @@ function renderRssShowsList(shows, container) {
 function loadSavedRssFeedsView() {
   clearError();
   rssViewLevel = "feeds";
+  saveNavState({ tab: "podcasts", rssSubMode: "rss", rssViewLevel: "feeds", rssSearchQuery: "", rssFeed: null });
   document.getElementById("rss-section-title").textContent = "Favorite RSS Feeds";
   currentRssShows = savedRssFeeds.slice();
   if (!selectedRssFeed && currentRssShows.length > 0) {
@@ -517,6 +518,7 @@ async function searchCleanRssPodcasts(query) {
   }
 
   rssViewLevel = "feeds";
+  saveNavState({ tab: "podcasts", rssSubMode: "rss", rssViewLevel: "feeds", rssSearchQuery: trimmed, rssFeed: null });
   document.getElementById("rss-section-title").textContent = `Clean RSS: "${trimmed}"`;
   container.innerHTML = "<div class='status'>Searching clean podcasts...</div>";
 
@@ -580,6 +582,7 @@ async function openRssFeedEpisodes(feedUrl, fallbackName = "RSS Podcast", fallba
     feedUrl,
     explicit: false,
   };
+  saveNavState({ tab: "podcasts", rssSubMode: "rss", rssViewLevel: "episodes", rssFeed: selectedRssFeed });
   document.getElementById("rss-section-title").textContent = fallbackName;
   syncRssNavButtons();
   const container = document.getElementById("rss-podcast-results");

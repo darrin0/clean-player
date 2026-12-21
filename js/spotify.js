@@ -17,8 +17,11 @@ function syncSpotifyPodcastNavButtons() {
   }
 }
 
-function setPodcastSubMode(mode) {
+function setPodcastSubMode(mode, skipSave = false) {
   rssSubMode = mode === "spotify" ? "spotify" : "rss";
+  if (skipSave !== true) {
+    saveNavState({ rssSubMode });
+  }
   document.getElementById("mode-rss-podcasts-btn").className =
     rssSubMode === "rss" ? "active-toggle" : "secondary";
   document.getElementById("mode-spotify-podcasts-btn").className =
@@ -301,6 +304,7 @@ function renderPodcastShows(shows, container) {
 async function loadSavedPodcasts() {
   clearError();
   podcastViewLevel = "shows";
+  saveNavState({ tab: "podcasts", rssSubMode: "spotify", podcastViewLevel: "shows", podcastSearchQuery: "", spotifyShow: null });
   document.getElementById("podcast-section-title").textContent = "Saved Podcasts";
   const container = document.getElementById("podcast-results");
   container.innerHTML = "<div class='status'>Loading saved podcasts...</div>";
@@ -337,6 +341,7 @@ async function searchPodcastShows(query) {
   }
 
   podcastViewLevel = "shows";
+  saveNavState({ tab: "podcasts", rssSubMode: "spotify", podcastViewLevel: "shows", podcastSearchQuery: trimmed, spotifyShow: null });
   document.getElementById("podcast-section-title").textContent = `Search: "${trimmed}"`;
   container.innerHTML = "<div class='status'>Searching podcasts...</div>";
 
@@ -370,6 +375,7 @@ async function loadShowEpisodes(showId, showName, publisherName) {
   clearError();
   podcastViewLevel = "episodes";
   selectedSpotifyShow = { id: showId, name: showName || "Podcast", publisher: publisherName || "" };
+  saveNavState({ tab: "podcasts", rssSubMode: "spotify", podcastViewLevel: "episodes", spotifyShow: selectedSpotifyShow });
   currentPodcastShowName = showName || "Podcast";
   document.getElementById("podcast-section-title").textContent = currentPodcastShowName;
   syncSpotifyPodcastNavButtons();
@@ -815,10 +821,18 @@ async function ensureUpcomingQueueStocked(reason = "auto", forceEnqueue = true) 
 }
 
 function renderNextThreeSongs(state) {
+  const upNextBox = document.getElementById("up-next-box");
   const listEl = document.getElementById("up-next-list");
   const labelEl = document.querySelector(".up-next-label");
   const currentTrackObj = (state && state.track_window && state.track_window.current_track) || currentPlayingTrack || null;
   const currentCandidateUris = getCandidateUris(currentTrackObj);
+
+  // Keep Up Next hidden on initial open when nothing is playing and nothing is queued
+  if (!currentTrackObj && !isToppingUpQueue && (!activeQueueTracks || activeQueueTracks.length === 0)) {
+    if (upNextBox) upNextBox.style.display = "none";
+    return;
+  }
+  if (upNextBox) upNextBox.style.display = "block";
 
   if (labelEl) {
     labelEl.textContent = autoExtendEnabled && isMusicTrack(currentTrackObj)
@@ -1108,7 +1122,14 @@ function openSongDetails(track) {
     ["URI", uriLabel],
   ];
 
-  document.getElementById("details-body").innerHTML = rows
+  const bodyEl = document.getElementById("details-body");
+  const addActionHtml = !isEp && full.uri
+    ? `<div style="margin-bottom:12px;">
+         <button type="button" id="details-add-to-playlist-btn" style="width:100%;">+ Add to Playlist</button>
+       </div>`
+    : "";
+
+  bodyEl.innerHTML = addActionHtml + rows
     .map(
       ([k, v]) => `
         <div class="detail-row">
@@ -1117,6 +1138,14 @@ function openSongDetails(track) {
         </div>`
     )
     .join("");
+
+  const addBtn = document.getElementById("details-add-to-playlist-btn");
+  if (addBtn) {
+    addBtn.onclick = () => {
+      closeDetailsModal();
+      openAddToPlaylistModal(full);
+    };
+  }
 
   document.getElementById("details-modal").style.display = "flex";
 }
@@ -1502,13 +1531,16 @@ function renderPlaylistItems(playlists, container) {
   });
 }
 
-async function loadPlaylists() {
+async function loadPlaylists(skipNavSave = false) {
   clearError();
   currentPlaylistId = null;
   currentPlaylistName = "";
   currentPlaylistUri = null;
   currentPlaylistTracks = [];
   currentPlaylistFilteredCount = 0;
+  if (skipNavSave !== true) {
+    saveNavState({ tab: "playlists", playlistId: null, playlistName: "", playlistUri: null });
+  }
   document.getElementById("section-title").textContent = "Your Playlists";
   document.getElementById("back-btn").style.display = "none";
   document.getElementById("refresh-btn").style.display = "inline-block";
@@ -1561,6 +1593,7 @@ async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
   currentPlaylistUri = playlistUri;
   currentPlaylistTracks = [];
   currentPlaylistFilteredCount = 0;
+  saveNavState({ tab: "playlists", playlistId, playlistName, playlistUri });
   document.getElementById("section-title").textContent = playlistName;
   document.getElementById("back-btn").style.display = "inline-block";
   document.getElementById("refresh-btn").style.display = "none";
@@ -1879,9 +1912,12 @@ async function searchSongs(query) {
   const trimmed = query.trim();
   const resultsEl = document.getElementById("search-results");
   if (!trimmed) {
+    saveNavState({ tab: "search", searchQuery: "" });
     resultsEl.innerHTML = "<div class='status'>Type a song title or artist name above.</div>";
     return;
   }
+
+  saveNavState({ tab: "search", searchQuery: trimmed });
 
   resultsEl.innerHTML = "<div class='status'>Searching Spotify...</div>";
   try {
@@ -2008,10 +2044,13 @@ async function curateRadioStation(queryText, customTitle = "", seedTrack = null)
   const controlsEl = document.getElementById("radio-controls");
 
   if (!trimmed) {
+    saveNavState({ radioQuery: "", radioTitle: "" });
     resultsEl.innerHTML = "<div class='status'>Enter a song, artist, or mood to curate a station.</div>";
     controlsEl.style.display = "none";
     return;
   }
+
+  saveNavState({ radioQuery: trimmed, radioTitle: customTitle || `${trimmed} Radio` });
 
   resultsEl.innerHTML = "<div class='status'>Curating a large clean station...</div>";
   controlsEl.style.display = "none";

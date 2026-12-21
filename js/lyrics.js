@@ -1055,18 +1055,61 @@ async function setSpotifyPlaybackVolume(volFraction) {
   return false;
 }
 
-async function captureCurrentUserVolume() {
-  if (!isUsingRemoteSpeaker() && player && typeof player.getVolume === "function") {
+function getRestoreVolumeFraction() {
+  if (isUsingRemoteSpeaker()) {
+    if (Number.isFinite(preAutoMuteVolume) && preAutoMuteVolume > 0) {
+      return Math.min(1, Math.max(0.01, preAutoMuteVolume));
+    }
+    if (typeof activeCastDeviceVolume === "number" && activeCastDeviceVolume > 0) {
+      return Math.min(1, Math.max(0.01, activeCastDeviceVolume / 100));
+    }
+    return 0.35;
+  }
+  if (Number.isFinite(preAutoMuteVolume) && preAutoMuteVolume > 0.01) {
+    return Math.min(1, preAutoMuteVolume);
+  }
+  return userVolume || 0.85;
+}
+
+async function captureCurrentUserVolume(fetchLiveRemote = false) {
+  if (isUsingRemoteSpeaker()) {
+    // Read the cast speaker's real current volume before muting so unmuting restores the exact same level
+    if (fetchLiveRemote && !isMuted && !lyricAutoMutedActive) {
+      try {
+        const st = await spotifyFetch("/me/player");
+        const livePct = st && st.device && typeof st.device.volume_percent === "number"
+          ? st.device.volume_percent
+          : null;
+        if (livePct !== null && livePct > 0) {
+          activeCastDeviceVolume = livePct;
+          preAutoMuteVolume = livePct / 100;
+          return preAutoMuteVolume;
+        }
+      } catch (e) {}
+    }
+    if (typeof activeCastDeviceVolume === "number" && activeCastDeviceVolume > 0) {
+      preAutoMuteVolume = activeCastDeviceVolume / 100;
+      return preAutoMuteVolume;
+    }
+    if (Number.isFinite(preAutoMuteVolume) && preAutoMuteVolume > 0) {
+      return preAutoMuteVolume;
+    }
+    preAutoMuteVolume = 0.35;
+    return preAutoMuteVolume;
+  }
+
+  if (player && typeof player.getVolume === "function") {
     try {
       const currentVol = await player.getVolume();
-      if (Number.isFinite(currentVol) && currentVol > 0.05) {
+      if (Number.isFinite(currentVol) && currentVol > 0.01) {
         saveUserVolumeToStorage(currentVol);
         preAutoMuteVolume = currentVol;
-        return;
+        return preAutoMuteVolume;
       }
     } catch (e) {}
   }
   preAutoMuteVolume = userVolume || 0.85;
+  return preAutoMuteVolume;
 }
 
 // Mute audio ONLY during the exact stored word timestamp window and restore immediately after
@@ -1088,7 +1131,7 @@ async function evaluateSyncedLyricAutoMute(posMs) {
       lyricMuteTransitionBusy = true;
       lyricAutoMutedActive = false;
       try {
-        await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
+        await setSpotifyPlaybackVolume(getRestoreVolumeFraction());
       } finally {
         lyricMuteTransitionBusy = false;
       }
@@ -1106,7 +1149,7 @@ async function evaluateSyncedLyricAutoMute(posMs) {
     lyricMuteTransitionBusy = true;
     lyricAutoMutedActive = true;
     try {
-      await captureCurrentUserVolume();
+      await captureCurrentUserVolume(false);
       const ok = await setSpotifyPlaybackVolume(0);
       if (ok) {
         setStatus("Muted flagged word");
@@ -1120,7 +1163,7 @@ async function evaluateSyncedLyricAutoMute(posMs) {
     lyricMuteTransitionBusy = true;
     lyricAutoMutedActive = false;
     try {
-      const ok = await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
+      const ok = await setSpotifyPlaybackVolume(getRestoreVolumeFraction());
       if (ok) {
         setStatus("Restored audio");
       }
@@ -1136,7 +1179,7 @@ async function toggleLyricMute() {
   updateLyricMuteButton();
   if (!lyricMuteEnabled && lyricAutoMutedActive && !isMuted) {
     lyricAutoMutedActive = false;
-    await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
+    await setSpotifyPlaybackVolume(getRestoreVolumeFraction());
   }
   if (lyricMuteEnabled) {
     if (activeMuteWindows.length > 0) {

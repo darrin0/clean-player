@@ -239,8 +239,10 @@ function startSeekPolling() {
             return;
           }
           activeCastDeviceName = remoteState.device.name || activeCastDeviceName;
-          if (typeof remoteState.device.volume_percent === "number") {
+          // Only record non-zero speaker volume while NOT muted so unmuting restores the true pre-mute level
+          if (!isMuted && !lyricAutoMutedActive && typeof remoteState.device.volume_percent === "number" && remoteState.device.volume_percent > 0) {
             activeCastDeviceVolume = remoteState.device.volume_percent;
+            preAutoMuteVolume = activeCastDeviceVolume / 100;
           }
         }
 
@@ -668,8 +670,14 @@ async function openDevicesModal() {
       };
       slider.onchange = async () => {
         const pct = Math.min(100, Math.max(0, Number(slider.value) || 0));
-        activeCastDeviceVolume = pct;
-        saveUserVolumeToStorage(Math.max(0.05, pct / 100));
+        if (pct > 0) {
+          activeCastDeviceVolume = pct;
+          preAutoMuteVolume = pct / 100;
+          if (isMuted) {
+            isMuted = false;
+            updateMuteButton();
+          }
+        }
         await setSpotifyPlaybackVolume(pct / 100);
       };
       bodyEl.appendChild(volBox);
@@ -742,8 +750,11 @@ async function transferPlaybackToDevice(newDeviceId, label, remoteVolPct = null)
     });
     targetPlaybackDeviceId = newDeviceId;
     activeCastDeviceName = newDeviceId === deviceId ? "" : (label || "Speaker");
-    if (typeof remoteVolPct === "number") {
+    if (newDeviceId === deviceId) {
+      preAutoMuteVolume = userVolume || 0.85;
+    } else if (typeof remoteVolPct === "number" && remoteVolPct > 0) {
       activeCastDeviceVolume = remoteVolPct;
+      preAutoMuteVolume = remoteVolPct / 100;
     }
     remoteVolumeUnsupported = false;
     lastRemotePollMs = 0;
@@ -1899,11 +1910,12 @@ async function toggleMute() {
   if (!player && !isUsingRemoteSpeaker()) return;
   try {
     if (!isMuted) {
-      await captureCurrentUserVolume();
+      // Fetch live speaker volume before muting so physical/voice volume changes are preserved on unmute
+      await captureCurrentUserVolume(true);
     }
     isMuted = !isMuted;
     lyricAutoMutedActive = false;
-    await setSpotifyPlaybackVolume(isMuted ? 0 : (userVolume || 0.85));
+    await setSpotifyPlaybackVolume(isMuted ? 0 : getRestoreVolumeFraction());
     updateMuteButton();
   } catch (err) {
     showError("Could not change volume: " + err.message);

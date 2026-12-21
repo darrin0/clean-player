@@ -5,6 +5,175 @@
 let preAutoMuteVolume = userVolume;
 let remoteVolumeUnsupported = false;
 let lastLyricBadgeState = { text: "", tone: "" };
+const cleanEditLookupCache = new Map(); // originalUri -> cleanEditTrack | null
+const swappedCleanEditUris = new Set(); // URIs confirmed as studio Clean / Radio Edits
+
+const OFFICIAL_CLEAN_EDIT_REGEX = /\b(?:radio\s+edit|radio\s+version|clean\s+edit|clean\s+version|edited\s+version|clean\s+album)\b|[\(\[]\s*(?:clean|edited|radio(?:\s+edit|\s+version)?)\s*[\)\]]/i;
+const AVOID_ALT_VERSION_REGEX = /\b(?:karaoke|tribute|lullaby|8-bit|kidz\s+bop|instrumental|cover|remix|sped\s+up|slowed)\b/i;
+
+function isOfficialCleanEdit(track) {
+  if (!track) return false;
+  if (track.uri && swappedCleanEditUris.has(track.uri)) return true;
+  if (track.explicit === true) return false;
+  const title = String(track.name || "");
+  const album = String(track.album?.name || "");
+  return OFFICIAL_CLEAN_EDIT_REGEX.test(title) || OFFICIAL_CLEAN_EDIT_REGEX.test(album);
+}
+
+function normalizeComparableText(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+// Search Spotify for an official Clean / Radio Edit version by the exact same artist
+async function findOfficialCleanEditOnSpotify(track) {
+  if (!track || !track.uri || !navigator.onLine) return null;
+  if (isOfficialCleanEdit(track)) return null;
+  if (cleanEditLookupCache.has(track.uri)) {
+    return cleanEditLookupCache.get(track.uri);
+  }
+
+  const full = trackLookupByUri.get(track.uri) || track;
+  const baseTitle = cleanTrackTitleForLyrics(full.name || "");
+  const primaryArtist = (full.artists && full.artists[0] && full.artists[0].name) || "";
+  if (!baseTitle || !primaryArtist) {
+    cleanEditLookupCache.set(track.uri, null);
+    return null;
+  }
+
+  const normBaseTitle = normalizeComparableText(baseTitle);
+  const normArtist = normalizeComparableText(primaryArtist);
+  const origDurMs = Number(full.duration_ms) || 0;
+  const origWasLive = /\blive\b/i.test(full.name || "");
+
+  const queries = [
+    `track:"${baseTitle}" artist:"${primaryArtist}"`,
+    `"${baseTitle}" "${primaryArtist}" "radio edit"`,
+    `"${baseTitle}" "${primaryArtist}" clean`
+  ];
+
+  try {
+    const responses = await Promise.all(
+      queries.map((q) =>
+        spotifyFetch(`/search?q=${encodeURIComponent(q)}&type=track&limit=10`).catch(() => null)
+      )
+    );
+
+    const candidates = [];
+    const seen = new Set([track.uri]);
+
+    responses.forEach((data) => {
+      const items = (data && data.tracks && data.tracks.items) || [];
+      items.forEach((cand) => {
+        if (!cand || !cand.uri || seen.has(cand.uri)) return;
+        seen.add(cand.uri);
+        if (!isCleanTrack(cand)) return;
+        if (!isOfficialCleanEdit(cand)) return;
+        if (AVOID_ALT_VERSION_REGEX.test(cand.name || "") || AVOID_ALT_VERSION_REGEX.test(cand.album?.name || "")) return;
+        if (!origWasLive && /\blive\b/i.test(cand.name || "")) return;
+
+        // Strict same-artist and same-song-title checks prevent covers or wrong songs
+        const candArtist = normalizeComparableText(cand.artists?.[0]?.name || "");
+        if (!candArtist || (candArtist !== normArtist && !candArtist.includes(normArtist) && !normArtist.includes(candArtist))) {
+          return;
+        }
+        const candBase = normalizeComparableText(cleanTrackTitleForLyrics(cand.name || ""));
+        if (candBase !== normBaseTitle) return;
+
+        if (origDurMs > 0 && cand.duration_ms > 0 && Math.abs(cand.duration_ms - origDurMs) > 35000) {
+          return;
+        }
+
+        // Score: prefer explicit "Radio Edit" / "Clean" in track title over album-level tag
+        let score = 10;
+        if (/\bradio\s+edit\b/i.test(cand.name || "")) score += 10;
+        else if (OFFICIAL_CLEAN_EDIT_REGEX.test(cand.name || "")) score += 6;
+        if (origDurMs > 0 && cand.duration_ms > 0) {
+          score -= Math.min(5, Math.abs(cand.duration_ms - origDurMs) / 7000);
+        }
+        candidates.push({ cand, score });
+      });
+    });
+
+    candidates.sort((a, b) => b.score - a.score);
+    const best = candidates[0]?.cand || null;
+    cleanEditLookupCache.set(track.uri, best);
+    if (best) {
+      swappedCleanEditUris.add(best.uri);
+      indexTracks([best]);
+    }
+    return best;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Seamlessly switch the currently playing track to its official Clean / Radio Edit at the same timestamp
+async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
+  if (!originalTrack || !cleanEditTrack || !cleanEditTrack.uri) return false;
+  if (!currentPlayingTrack || currentPlayingTrack.uri !== originalTrack.uri) return false;
+  if (isPaused || userRequestedPause || currentRssEpisodeObj) return false;
+
+  const activeDev = getActiveTargetDeviceId();
+  if (!activeDev) return false;
+
+  let resumePosMs = currentPositionMs || 0;
+  if (player && !isUsingRemoteSpeaker()) {
+    try {
+      const st = await player.getCurrentState();
+      if (st && st.track_window?.current_track?.uri !== originalTrack.uri) return false;
+      if (st && typeof st.position === "number") resumePosMs = st.position;
+    } catch (e) {}
+  }
+
+  // Clamp resume position safely within the clean edit's duration
+  if (cleanEditTrack.duration_ms > 0 && resumePosMs >= cleanEditTrack.duration_ms - 1500) {
+    return false;
+  }
+
+  swappedCleanEditUris.add(cleanEditTrack.uri);
+  indexTracks([cleanEditTrack]);
+
+  // Replace the track in-place inside activeQueueTracks so Up Next stays seamless
+  const idx = resolveQueueIndex(activeQueueTracks, originalTrack, activeQueueIndex);
+  let urisToPlay = [cleanEditTrack.uri];
+  if (idx >= 0) {
+    activeQueueTracks[idx] = cleanEditTrack;
+    activeQueueIndex = idx;
+    const windowSlice = activeQueueTracks.slice(idx, idx + 100);
+    urisToPlay = windowSlice.map((t) => (typeof t === "string" ? t : t.uri)).filter(Boolean);
+    spotifyEnqueuedIndex = idx + windowSlice.length;
+  }
+
+  // Restore volume immediately if auto-mute had already engaged
+  if (lyricAutoMutedActive && !isMuted) {
+    lyricAutoMutedActive = false;
+    await setSpotifyPlaybackVolume(preAutoMuteVolume || userVolume || 0.85);
+  }
+
+  currentPlayingTrack = cleanEditTrack;
+  currentSyncedTrackUri = cleanEditTrack.uri;
+  syncedLyricLines = [];
+
+  try {
+    await spotifyFetch(`/me/player/play?device_id=${encodeURIComponent(activeDev)}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        uris: urisToPlay,
+        offset: { position: 0 },
+        position_ms: Math.max(0, Math.round(resumePosMs)),
+      }),
+    });
+    setLyricStatusBadge("Official Clean Edit", "armed");
+    setStatus(`Switched to official Clean / Radio Edit: "${cleanEditTrack.name}"`);
+    renderNextThreeSongs(null);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 
 function setLyricStatusBadge(text, tone = "") {
   lastLyricBadgeState = { text, tone };
@@ -132,6 +301,10 @@ async function loadSyncedLyricsForTrack(track) {
 
   if (!lyricMuteEnabled) {
     setLyricStatusBadge("Lyrics: Off");
+  } else if (isOfficialCleanEdit(trackLookupByUri.get(track.uri) || track)) {
+    // Official studio Clean / Radio Edit: no need to mute audio over already-edited vocals
+    setLyricStatusBadge("Official Clean Edit", "armed");
+    return;
   } else {
     setLyricStatusBadge("Lyrics: Checking...");
   }
@@ -167,7 +340,14 @@ async function loadSyncedLyricsForTrack(track) {
       } else if (flaggedCount > 0) {
         const suffix = isUsingRemoteSpeaker() && remoteVolumeUnsupported ? " (Local Only)" : "";
         setLyricStatusBadge(`Lyrics: Armed (${flaggedCount})${suffix}`, isUsingRemoteSpeaker() && remoteVolumeUnsupported ? "warn" : "armed");
-        setStatus(`Synced lyrics loaded: ${flaggedCount} flagged line(s) armed for auto-mute`);
+        setStatus(`Synced lyrics loaded: ${flaggedCount} flagged line(s) armed — checking for official Radio Edit...`);
+
+        // Option 3: Check Spotify for an official Clean / Radio Edit version to avoid awkward full-line muting
+        findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
+          if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
+            swapCurrentTrackToCleanEdit(full, cleanEdit);
+          }
+        });
       } else {
         setLyricStatusBadge("Lyrics: Clean", "armed");
       }

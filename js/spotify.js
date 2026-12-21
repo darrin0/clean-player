@@ -771,13 +771,16 @@ async function fetchCleanContinuationTracks(seedTrack, existingUrisSet, countTar
     }
   }
 
+  // Prefer official Clean / Radio Edit editions when multiple versions of a song appear in Auto-Mix
+  const dedupedCollected = preferCleanEditsInList(collected, true);
+
   // Interleave artists cleanly so the same artist never plays twice back-to-back in Up Next
-  for (let i = collected.length - 1; i > 0; i--) {
+  for (let i = dedupedCollected.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [collected[i], collected[j]] = [collected[j], collected[i]];
+    [dedupedCollected[i], dedupedCollected[j]] = [dedupedCollected[j], dedupedCollected[i]];
   }
   const ordered = [];
-  const remaining = collected.slice();
+  const remaining = dedupedCollected.slice();
   let lastArtist = (seedFull?.artists?.[0]?.name || "").toLowerCase();
   while (remaining.length > 0 && ordered.length < Math.max(countTarget, 12)) {
     const diffIdx = remaining.findIndex((t) => (t.artists?.[0]?.name || "").toLowerCase() !== lastArtist);
@@ -1967,6 +1970,39 @@ async function playSearchedSongAsStation(track) {
   await ensureUpcomingQueueStocked("search-seed", true);
 }
 
+// Prioritize official Clean / Radio Edit tracks when the same song appears in multiple editions
+function preferCleanEditsInList(tracks, deduplicateBySong = false) {
+  const list = Array.isArray(tracks) ? tracks.slice() : [];
+  if (list.length <= 1) return list;
+
+  if (deduplicateBySong) {
+    const bySong = new Map();
+    list.forEach((tr) => {
+      const base = normalizeComparableText(cleanTrackTitleForLyrics(tr.name || ""));
+      const artist = normalizeComparableText(tr.artists?.[0]?.name || "");
+      const key = `${base}::${artist}`;
+      const existing = bySong.get(key);
+      if (!existing || (!isOfficialCleanEdit(existing) && isOfficialCleanEdit(tr))) {
+        bySong.set(key, tr);
+      }
+    });
+    return Array.from(bySong.values());
+  }
+
+  // In Search results, float official Clean / Radio Edits to the top of identical song matches
+  return list
+    .map((tr, idx) => ({ tr, idx, isEdit: isOfficialCleanEdit(tr) }))
+    .sort((a, b) => {
+      const keyA = `${normalizeComparableText(cleanTrackTitleForLyrics(a.tr.name || ""))}::${normalizeComparableText(a.tr.artists?.[0]?.name || "")}`;
+      const keyB = `${normalizeComparableText(cleanTrackTitleForLyrics(b.tr.name || ""))}::${normalizeComparableText(b.tr.artists?.[0]?.name || "")}`;
+      if (keyA === keyB && a.isEdit !== b.isEdit) {
+        return a.isEdit ? -1 : 1;
+      }
+      return a.idx - b.idx;
+    })
+    .map((x) => x.tr);
+}
+
 async function searchSongs(query) {
   clearError();
   const trimmed = query.trim();
@@ -1984,7 +2020,7 @@ async function searchSongs(query) {
     const q = encodeURIComponent(trimmed);
     const data = await spotifyFetch(`/search?q=${q}&type=track`);
     const rawTracks = (data && data.tracks && data.tracks.items) || [];
-    const cleanTracks = rawTracks.filter(isCleanTrack);
+    const cleanTracks = preferCleanEditsInList(rawTracks.filter(isCleanTrack), false);
     const hiddenCount = rawTracks.length - cleanTracks.length;
     indexTracks(cleanTracks);
     resultsEl.innerHTML = "";
@@ -2005,12 +2041,13 @@ async function searchSongs(query) {
     cleanTracks.forEach((track) => {
       const artists = (track.artists || []).map((a) => a.name).join(", ");
       const primaryArtist = (track.artists && track.artists[0] && track.artists[0].name) || "";
+      const editBadge = isOfficialCleanEdit(track) ? " • Clean Edit" : "";
       const div = document.createElement("div");
       div.className = "list-item";
       div.innerHTML = `
         <div class="item-main">
           <div class="item-title">${escapeHtml(track.name || "Untitled Track")}</div>
-          <div class="item-sub">${escapeHtml(artists)}</div>
+          <div class="item-sub">${escapeHtml(artists + editBadge)}</div>
         </div>
         <div class="item-actions">
           <button class="secondary radio-btn">Radio</button>

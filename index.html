@@ -4,18 +4,27 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Clean Play" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#111214" />
+  <meta name="theme-color" content="#15803d" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=25" />
-  <title>Clean Play</title>
+  <link rel="stylesheet" href="./styles.css?v=26" />
+  <title>Clean Play — Clean Suite</title>
 </head>
 <body data-skin="dark">
 
   <!-- Compact Single-Row Top Header -->
   <header>
     <div class="header-inner">
-      <h1>Clean Play</h1>
+      <div class="cs-brand-group">
+        <span class="cs-emblem-play" aria-hidden="true">CP</span>
+        <div class="cs-brand-stack">
+          <h1>Clean Play</h1>
+          <a href="https://clean-suite.tvstandselect.workers.dev" class="cs-suite-link">Clean Suite</a>
+        </div>
+      </div>
       <div class="header-actions">
         <select id="skin-select" class="skin-select" aria-label="Choose theme">
           <option value="dark">Dark</option>

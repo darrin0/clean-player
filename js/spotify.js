@@ -2586,8 +2586,6 @@ async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffl
     showError("Audio player is not ready yet. Check the status line above or tap Retry Audio.");
     return;
   }
-  const takeoverDecision = await confirmPlaybackTakeoverIfNeeded(opts);
-  if (takeoverDecision !== "proceed") return false;
   const safeList = (tracks || []).filter(isCleanTrack);
   if (!safeList.length) {
     showError("No clean tracks available to play in this playlist.");

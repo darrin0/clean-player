@@ -61,15 +61,37 @@ const BLOCKED_WORD_PATTERNS = [
   /\bfag(?:s)?\b/i,
 ];
 
-function jsonResponse(payload, status = 200) {
+const ALLOWED_ORIGINS = new Set([
+  "https://clean-player.tvstandselect.workers.dev",
+]);
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  return /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin);
+}
+
+function getCorsHeaders(request) {
+  const origin = request?.headers?.get("Origin") || "";
+  const headers = {
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Vary": "Origin",
+  };
+  if (origin && isAllowedOrigin(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+function jsonResponse(payload, status = 200, request = null) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "X-Content-Type-Options": "nosniff",
+      ...getCorsHeaders(request),
     },
   });
 }
@@ -522,14 +544,15 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/api/")) {
+      const origin = request.headers.get("Origin") || "";
+      if (origin && !isAllowedOrigin(origin)) {
+        return jsonResponse({ ok: false, error: "Forbidden origin" }, 403, request);
+      }
+
       if (request.method === "OPTIONS") {
         return new Response(null, {
           status: 204,
-          headers: {
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type",
-          },
+          headers: getCorsHeaders(request),
         });
       }
 
@@ -540,7 +563,7 @@ export default {
 
         if (!env.DB) {
           console.error(JSON.stringify({ event: "missing_d1_binding", path: url.pathname }));
-          return jsonResponse({ ok: false, error: "Shared database not configured" }, 503);
+          return jsonResponse({ ok: false, error: "Shared database not configured" }, 503, request);
         }
 
         if (url.pathname === "/api/mutes" && request.method === "GET") {
@@ -552,7 +575,7 @@ export default {
         if (url.pathname === "/api/mutes/stats" && request.method === "GET") {
           return await handleGetStats(env);
         }
-        return jsonResponse({ ok: false, error: "Not found" }, 404);
+        return jsonResponse({ ok: false, error: "Not found" }, 404, request);
       } catch (err) {
         console.error(
           JSON.stringify({
@@ -562,7 +585,7 @@ export default {
             error: err instanceof Error ? err.message : String(err),
           })
         );
-        return jsonResponse({ ok: false, error: "Internal server error" }, 500);
+        return jsonResponse({ ok: false, error: "Internal server error" }, 500, request);
       }
     }
 

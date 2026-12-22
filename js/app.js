@@ -203,6 +203,14 @@ function initSavedSkin() {
 
 function registerPwaServiceWorker() {
   if ("serviceWorker" in navigator) {
+    let swReloading = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController && !swReloading) {
+        swReloading = true;
+        window.location.reload();
+      }
+    });
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     });

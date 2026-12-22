@@ -71,7 +71,7 @@ function triggerTextFileDownload(filename, content) {
 function downloadPlaylistManifest(playlistTitle, tracks) {
   const list = Array.isArray(tracks) ? tracks : [];
   const lines = [
-    `Clean Play - Playlist Tracklist (${playlistTitle || "Playlist"})`,
+    `Clean Music - Playlist Tracklist (${playlistTitle || "Playlist"})`,
     "Note: Spotify Web Playback SDK does not allow downloading encrypted audio files.",
     `Total Clean Tracks: ${list.length}`,
     "",
@@ -614,7 +614,7 @@ async function openDevicesModal() {
       const isLocalSelected = !targetPlaybackDeviceId || targetPlaybackDeviceId === deviceId;
       localRow.innerHTML = `
         <div class="item-main">
-          <div class="item-title">This Device (Clean Play)</div>
+          <div class="item-title">This Device (Clean Music)</div>
           <div class="item-sub">${isLocalSelected ? "Active • Full 40ms Exact Lyric Mute" : "Tap to pull audio back here"}</div>
         </div>
         <button class="${isLocalSelected ? "active-toggle" : "secondary"}">${isLocalSelected ? "Active" : "Use Here"}</button>
@@ -715,7 +715,7 @@ async function openDevicesModal() {
       <div class="detail-key" style="margin-bottom:6px;">Chromecast, AirPlay &amp; Bluetooth</div>
       ${nativeBtnHtml.length ? `<div class="autoscan-btn-row" style="margin-bottom:8px;">${nativeBtnHtml.join("")}</div>` : ""}
       <div class="status" style="line-height:1.45;">
-        <strong>Google Home / Chromecast tip:</strong> Say <em>"Hey Google, play Spotify"</em> (or cast once from the Spotify app) so the speaker wakes up under Spotify Connect above — or use <strong>Chrome → Cast tab</strong> (desktop) / <strong>Android Media Output</strong> to send Clean Play's already-filtered audio to any Chromecast or Bluetooth speaker while keeping full 40ms swear-word muting!
+        <strong>Google Home / Chromecast tip:</strong> Say <em>"Hey Google, play Spotify"</em> (or cast once from the Spotify app) so the speaker wakes up under Spotify Connect above — or use <strong>Chrome → Cast tab</strong> (desktop) / <strong>Android Media Output</strong> to send Clean Music's already-filtered audio to any Chromecast or Bluetooth speaker while keeping full 40ms swear-word muting!
       </div>
     `;
     bodyEl.appendChild(castBox);
@@ -1403,7 +1403,7 @@ function renderDetailsMuteCues(track) {
   const hasFallback = cues.some((c) => typeof isCueAiExhausted === "function" && isCueAiExhausted(c));
   const headerNote = allSettled
     ? (hasFallback
-        ? "Shared across all users — AI couldn't clearly hear one or more words after 2 tries, so Clean Play is blocking them with your fallback filter."
+        ? "Shared across all users — AI couldn't clearly hear one or more words after 2 tries, so Clean Music is blocking them with your fallback filter."
         : "AI-verified exact timestamps — shared across all users and reused automatically. Nudging an AI cue locks it as AI + Adjusted.")
     : "Shared across all users — Listening will automatically detect exact AI timing for any Lyrics Est. or Manual cues (up to 2 tries per cue).";
 
@@ -1516,7 +1516,7 @@ function renderDetailsFilterControls() {
         <div class="autoscan-warn-box">
           <div class="autoscan-warn-title">Heads up before starting Listening (${escapeHtml(modeLabel)})</div>
           <p class="autoscan-warn-text">
-            While Listening is active, automatic lyric muting, pre-AI manual filters, and Clean Edit switching will be <strong>temporarily turned off</strong> for any cue not yet verified by AI, so Clean Play can clearly hear the vocals and pinpoint every swear word in the song. Cues already verified by AI (or adjusted after AI detection) will still be muted normally.
+            While Listening is active, automatic lyric muting, pre-AI manual filters, and Clean Edit switching will be <strong>temporarily turned off</strong> for any cue not yet verified by AI, so Clean Music can clearly hear the vocals and pinpoint every swear word in the song. Cues already verified by AI (or adjusted after AI detection) will still be muted normally.
           </p>
           <p class="autoscan-thanks-text">
             Thank you for helping build a better shared database to block swear words cleanly for everyone!
@@ -1698,7 +1698,7 @@ async function confirmCreatePlaylist(e) {
     const payload = JSON.stringify({
       name,
       public: false,
-      description: "Created in Clean Play",
+      description: "Created in Clean Music",
     });
 
     // Spotify's 2026 Web API uses POST /me/playlists (legacy /users/{id}/playlists was removed)
@@ -1980,7 +1980,7 @@ async function toggleShuffle() {
   shuffleEnabled = nextState;
   updateShuffleButton();
 
-  // When Clean Play manages the URI queue, shuffle remaining upcoming tracks locally so Up Next stays 100% accurate
+  // When Clean Music manages the URI queue, shuffle remaining upcoming tracks locally so Up Next stays 100% accurate
   if (managedUriPlayback && activeQueueTracks.length > 2) {
     const idx = resolveQueueIndex(activeQueueTracks, currentPlayingTrack, activeQueueIndex);
     if (nextState && idx >= 0 && idx + 2 < activeQueueTracks.length) {
@@ -2252,7 +2252,7 @@ async function loadPlaylistTracks(playlistId, playlistName, playlistUri) {
       const emptyMsg = document.createElement("div");
       emptyMsg.className = "status";
       emptyMsg.textContent = hiddenCount > 0
-        ? "All tracks in this playlist were hidden by Clean Play's explicit filter."
+        ? "All tracks in this playlist were hidden by Clean Music's explicit filter."
         : "This playlist has no tracks yet. Search for songs to add some!";
       container.appendChild(emptyMsg);
       return;
@@ -2409,7 +2409,7 @@ async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffl
     shuffleEnabled = Boolean(useShuffle);
     updateShuffleButton();
 
-    // Keep Spotify's native shuffle OFF when Clean Play supplies the ordered/shuffled URI list so Up Next stays 100% synced
+    // Keep Spotify's native shuffle OFF when Clean Music supplies the ordered/shuffled URI list so Up Next stays 100% synced
     try {
       await syncShuffleState(false);
     } catch (shuffleErr) {}
@@ -3144,7 +3144,7 @@ async function saveCuratedStationAsPlaylist() {
     const payload = JSON.stringify({
       name: curatedStationTitle || "Curated Radio",
       public: false,
-      description: "Curated in Clean Play",
+      description: "Curated in Clean Music",
     });
     let created;
     try {
@@ -3273,7 +3273,7 @@ async function initSpotifyPlayer() {
     }
 
     player = new Spotify.Player({
-      name: "Clean Play",
+      name: "Clean Music",
       getOAuthToken: async (cb) => {
         const freshToken = await getValidToken();
         cb(freshToken);

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Clean Play — Clean Suite",
-  "short_name": "Clean Play",
+  "name": "Clean Music — Clean Suite",
+  "short_name": "Clean Music",
   "description": "Audio-only Spotify and podcast player without album art or video. Part of Clean Suite.",
   "start_url": "./",
   "scope": "./",

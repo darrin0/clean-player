@@ -167,7 +167,7 @@ function dedupeAndSortMuteWindows(windows) {
   return merged;
 }
 
-// --- Shared Cloudflare D1 Sync (so all Clean Play users benefit from saved timestamps) ---
+// --- Shared Cloudflare D1 Sync (so all Clean Music users benefit from saved timestamps) ---
 async function fetchSharedMuteRecord(songKey) {
   if (!songKey || !navigator.onLine || typeof SHARED_MUTES_API_URL !== "string") return null;
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;

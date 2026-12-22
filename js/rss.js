@@ -155,7 +155,7 @@ function parseRssFeedXml(xmlText, feedUrl) {
     author,
     categories,
   })) {
-    throw new Error("Feed blocked by Clean Play's content filter.");
+    throw new Error("Feed blocked by Clean Music's content filter.");
   }
 
   const items = isAtom
@@ -340,7 +340,7 @@ async function playRssEpisode(episode, index = -1) {
     title: episode.name,
     author: episode.artists?.[0]?.name || "",
   })) {
-    showError("Blocked episode by Clean Play filter.");
+    showError("Blocked episode by Clean Music filter.");
     return;
   }
 

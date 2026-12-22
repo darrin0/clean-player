@@ -415,10 +415,10 @@ function setPlayPauseButtonState(paused) {
 function updateMediaSessionMetadata(track) {
   if (!("mediaSession" in navigator) || !track) return;
   try {
-    const artist = (track.artists || []).map((a) => a.name).join(", ") || "Clean Play";
-    const album = track.album?.name || "Clean Play";
+    const artist = (track.artists || []).map((a) => a.name).join(", ") || "Clean Music";
+    const album = track.album?.name || "Clean Music";
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: track.name || "Clean Play",
+      title: track.name || "Clean Music",
       artist,
       album,
       artwork: []

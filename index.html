@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="Clean Play" />
+  <meta name="apple-mobile-web-app-title" content="Clean Music" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#15803d" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=26" />
-  <title>Clean Play — Clean Suite</title>
+  <link rel="stylesheet" href="./styles.css?v=27" />
+  <title>Clean Music — Clean Suite</title>
 </head>
 <body data-skin="dark">
 
@@ -19,9 +19,9 @@
   <header>
     <div class="header-inner">
       <div class="cs-brand-group">
-        <span class="cs-emblem-play" aria-hidden="true">CP</span>
+        <span class="cs-emblem-music" aria-hidden="true">CM</span>
         <div class="cs-brand-stack">
-          <h1>Clean Play</h1>
+          <h1>Clean Music</h1>
           <a href="https://clean-suite.tvstandselect.workers.dev" class="cs-suite-link">Clean Suite</a>
         </div>
       </div>
@@ -46,6 +46,14 @@
   </header>
 
   <div class="page-shell">
+    <div id="pwa-install-banner" class="pwa-install-banner" role="region" aria-label="Install Clean Music" style="display:none;">
+      <span id="pwa-install-text">Install Clean Music to your home screen for standalone app mode.</span>
+      <div class="pwa-install-actions">
+        <button id="pwa-install-now-btn" type="button">Install App</button>
+        <button id="pwa-install-dismiss-btn" type="button" class="secondary">Dismiss</button>
+      </div>
+    </div>
+
     <div id="offline-banner" class="offline-banner" role="status" aria-live="polite" style="display:none;">
       Offline mode: Player UI and cached lists are loaded, but Spotify streaming and search require an internet connection.
     </div>
@@ -379,13 +387,13 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./js/state.js?v=25"></script>
-  <script src="./js/auth.js?v=25"></script>
-  <script src="./js/lyrics.js?v=25"></script>
-  <script src="./js/autoscan.js?v=25"></script>
-  <script src="./js/genre.js?v=25"></script>
-  <script src="./js/rss.js?v=25"></script>
-  <script src="./js/spotify.js?v=25"></script>
-  <script src="./js/app.js?v=25"></script>
+  <script src="./js/state.js?v=27"></script>
+  <script src="./js/auth.js?v=27"></script>
+  <script src="./js/lyrics.js?v=27"></script>
+  <script src="./js/autoscan.js?v=27"></script>
+  <script src="./js/genre.js?v=27"></script>
+  <script src="./js/rss.js?v=27"></script>
+  <script src="./js/spotify.js?v=27"></script>
+  <script src="./js/app.js?v=27"></script>
 </body>
 </html>

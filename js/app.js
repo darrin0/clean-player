@@ -207,6 +207,69 @@ function registerPwaServiceWorker() {
   }
 }
 
+let deferredPwaInstallPrompt = null;
+function initPwaInstallHelper() {
+  const banner = document.getElementById("pwa-install-banner");
+  const textEl = document.getElementById("pwa-install-text");
+  const installBtn = document.getElementById("pwa-install-now-btn");
+  const dismissBtn = document.getElementById("pwa-install-dismiss-btn");
+  if (!banner || !textEl || !installBtn || !dismissBtn) return;
+
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+  const requestedInstall = new URLSearchParams(window.location.search).get("install") === "1";
+
+  const showBanner = (canPrompt) => {
+    if (isStandalone) return;
+    if (canPrompt) {
+      textEl.textContent = "Install Clean Music to your home screen for standalone app mode.";
+      installBtn.style.display = "inline-flex";
+    } else {
+      textEl.textContent = "To install Clean Music, open your browser menu (⋮ or Share) and tap Install App / Add to Home Screen.";
+      installBtn.style.display = "none";
+    }
+    banner.style.display = "flex";
+  };
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredPwaInstallPrompt = event;
+    if (requestedInstall) {
+      showBanner(true);
+    }
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredPwaInstallPrompt = null;
+    banner.style.display = "none";
+  });
+
+  installBtn.addEventListener("click", async () => {
+    if (!deferredPwaInstallPrompt) return;
+    deferredPwaInstallPrompt.prompt();
+    try {
+      const choice = await deferredPwaInstallPrompt.userChoice;
+      if (choice && choice.outcome === "accepted") {
+        banner.style.display = "none";
+      }
+    } catch (e) {}
+    deferredPwaInstallPrompt = null;
+  });
+
+  dismissBtn.addEventListener("click", () => {
+    banner.style.display = "none";
+  });
+
+  if (requestedInstall && !isStandalone) {
+    setTimeout(() => {
+      if (banner.style.display === "none") {
+        showBanner(Boolean(deferredPwaInstallPrompt));
+      }
+    }, 650);
+  }
+}
+
 function updateNetworkBanner() {
   const banner = document.getElementById("offline-banner");
   if (!banner) return;
@@ -372,6 +435,7 @@ syncRssNavButtons();
 syncSpotifyPodcastNavButtons();
 initMediaSessionHandlers();
 registerPwaServiceWorker();
+initPwaInstallHelper();
 updateNetworkBanner();
 
 document.getElementById("skin-select").onchange = (e) => {

@@ -1,5 +1,5 @@
 // =========================================================
-// Clean Play Worker — Shared Exact Swear-Word Mute Store (D1)
+// Clean Music Worker — Shared Exact Swear-Word Mute Store (D1)
 // + Workers AI Audio Clip Scanner (/api/scan-clip)
 // =========================================================
 

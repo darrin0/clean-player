@@ -98,8 +98,8 @@ function getAutoScanStateSummary() {
       active: false,
       label: "Ready — Connect Audio",
       detail: isTabAudioCaptureSupported()
-        ? "Connect Tab Audio or Mic once per session so Clean Play can listen and learn exact timestamps across songs."
-        : "Connect Mic once per session so Clean Play can listen and learn exact timestamps for songs played out loud."
+        ? "Connect Tab Audio or Mic once per session so Clean Music can listen and learn exact timestamps across songs."
+        : "Connect Mic once per session so Clean Music can listen and learn exact timestamps for songs played out loud."
     };
   }
   const srcName = autoScanCaptureMode === "tab" ? "Tab Audio" : "Mic";
@@ -354,7 +354,7 @@ async function startAutoScanCapture(preferredMode = "auto") {
       autoScanFullNextStartMs = Math.max(0, Math.floor(curPos / 1000) * 1000);
     }
 
-    setStatus(`Listening via ${autoScanCaptureMode === "tab" ? "Tab Audio" : "Mic"} — thank you for helping improve Clean Play for everyone!`);
+    setStatus(`Listening via ${autoScanCaptureMode === "tab" ? "Tab Audio" : "Mic"} — thank you for helping improve Clean Music for everyone!`);
     refreshAutoScanUi();
     return true;
   } catch (err) {

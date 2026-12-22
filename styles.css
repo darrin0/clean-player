@@ -1650,29 +1650,13 @@ svg.icon-sm {
   min-width: 0;
 }
 
-.cs-emblem-music {
-  position: relative;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background-color: #15803d;
-  color: #ffffff;
-  font-weight: 800;
-  font-size: 12.5px;
-  letter-spacing: 0.02em;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.cs-logo-music {
+  display: block;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
-}
-
-.cs-emblem-music::after {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(134, 239, 172, 0.6);
+  object-fit: contain;
+  user-select: none;
   pointer-events: none;
 }
 

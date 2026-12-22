@@ -1,20 +1,21 @@
 // Cache identifier and core static assets that make up the offline app shell
-const CACHE_NAME = "clean-player-shell-v28";
+const CACHE_NAME = "clean-player-shell-v29";
 const APP_SHELL_URLS = [
   "./",
   "./index.html",
-  "./styles.css?v=28",
+  "./styles.css?v=29",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./js/state.js?v=28",
-  "./js/auth.js?v=28",
-  "./js/lyrics.js?v=28",
-  "./js/autoscan.js?v=28",
-  "./js/genre.js?v=28",
-  "./js/rss.js?v=28",
-  "./js/spotify.js?v=28",
-  "./js/app.js?v=28"
+  "./icons/logo-music.png",
+  "./js/state.js?v=29",
+  "./js/auth.js?v=29",
+  "./js/lyrics.js?v=29",
+  "./js/autoscan.js?v=29",
+  "./js/genre.js?v=29",
+  "./js/rss.js?v=29",
+  "./js/spotify.js?v=29",
+  "./js/app.js?v=29"
 ];
 
 // Install phase: precache the app shell and activate the new worker immediately

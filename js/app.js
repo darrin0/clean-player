@@ -13,6 +13,7 @@ function isAnyAppModalOpen() {
     "rename-playlist-modal",
     "delete-playlist-modal",
     "devices-modal",
+    "takeover-modal",
   ];
   return modalIds.some((id) => {
     const el = document.getElementById(id);
@@ -27,6 +28,7 @@ function closeAllModalsSilently() {
   closeDeletePlaylistModal(true);
   closeDetailsModal(true);
   closeDevicesModal(true);
+  if (typeof closeTakeoverModal === "function") closeTakeoverModal(true, "cancel");
 }
 
 function pushModalHistoryState(modalId) {
@@ -575,6 +577,27 @@ document.getElementById("close-details-btn").onclick = () => closeDetailsModal()
 document.getElementById("details-modal").onclick = (e) => {
   if (e.target.id === "details-modal") closeDetailsModal();
 };
+document.getElementById("close-takeover-btn").onclick = () => closeTakeoverModal(false, "cancel");
+document.getElementById("cancel-takeover-btn").onclick = () => closeTakeoverModal(false, "cancel");
+document.getElementById("confirm-takeover-play-btn").onclick = () => closeTakeoverModal(false, "proceed");
+document.getElementById("confirm-takeover-control-btn").onclick = () => closeTakeoverModal(false, "control-other");
+document.getElementById("takeover-modal").onclick = (e) => {
+  if (e.target.id === "takeover-modal") closeTakeoverModal(false, "cancel");
+};
+document.getElementById("other-device-control-btn").onclick = () => {
+  if (lastOtherDeviceState) attachToOtherDevice(lastOtherDeviceState);
+};
+document.getElementById("other-device-dismiss-btn").onclick = () => {
+  if (lastOtherDeviceState && lastOtherDeviceState.deviceId) {
+    dismissedOtherDeviceId = lastOtherDeviceState.deviceId;
+  }
+  hideOtherDeviceBanner();
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && typeof checkOtherDevicePlayback === "function") {
+    checkOtherDevicePlayback(false);
+  }
+});
 document.getElementById("search-form").onsubmit = (e) => {
   e.preventDefault();
   searchSongs(document.getElementById("search-input").value);
@@ -623,6 +646,7 @@ document.addEventListener("keydown", (e) => {
     closeDeletePlaylistModal();
     closeDetailsModal();
     closeDevicesModal();
+    if (typeof closeTakeoverModal === "function") closeTakeoverModal(false, "cancel");
     return;
   }
   const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();

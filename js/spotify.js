@@ -614,12 +614,12 @@ async function openDevicesModal() {
       const isLocalSelected = !targetPlaybackDeviceId || targetPlaybackDeviceId === deviceId;
       localRow.innerHTML = `
         <div class="item-main">
-          <div class="item-title">This Device (Clean Music)</div>
+          <div class="item-title">This Device (${escapeHtml(getLocalDeviceName())})</div>
           <div class="item-sub">${isLocalSelected ? "Active • Full 40ms Exact Lyric Mute" : "Tap to pull audio back here"}</div>
         </div>
         <button class="${isLocalSelected ? "active-toggle" : "secondary"}">${isLocalSelected ? "Active" : "Use Here"}</button>
       `;
-      localRow.onclick = () => transferPlaybackToDevice(deviceId, "This Device");
+      localRow.onclick = () => transferPlaybackToDevice(deviceId, getLocalDeviceName());
       bodyEl.appendChild(localRow);
     }
 
@@ -1293,6 +1293,7 @@ async function checkContinuousPlaybackWatchdog(state) {
       await playTrackList(activeQueueTracks, idx + 1, {
         preserveStation: playingQueueSourceType === "station",
         sourceType: playingQueueSourceType,
+        skipTakeoverCheck: true,
       });
       return;
     }
@@ -1306,7 +1307,7 @@ async function checkContinuousPlaybackWatchdog(state) {
       playingQueueSourceType = "station";
       curatedStationTitle = `${currentTrackObj.name || "Auto-Mix"} Radio`;
       curatedStationTracks = freshTracks.slice();
-      await playTrackList(freshTracks, 0, { preserveStation: true, sourceType: "station" });
+      await playTrackList(freshTracks, 0, { preserveStation: true, sourceType: "station", skipTakeoverCheck: true });
     }
   } finally {
     isAutoCuratingFromPlaylistEnd = false;
@@ -1334,6 +1335,7 @@ async function playNextTrackSmart() {
     await playTrackList(activeQueueTracks, idx + 1, {
       preserveStation: playingQueueSourceType === "station",
       sourceType: playingQueueSourceType,
+      skipTakeoverCheck: true,
     });
     return;
   }
@@ -1349,6 +1351,7 @@ async function playNextTrackSmart() {
       await playTrackList(activeQueueTracks, startAt, {
         preserveStation: playingQueueSourceType === "station",
         sourceType: playingQueueSourceType === "station" ? "station" : "search",
+        skipTakeoverCheck: true,
       });
       return;
     }
@@ -1377,6 +1380,7 @@ async function playPrevTrackSmart() {
     await playTrackList(activeQueueTracks, idx - 1, {
       preserveStation: playingQueueSourceType === "station",
       sourceType: playingQueueSourceType,
+      skipTakeoverCheck: true,
     });
     return;
   }
@@ -1546,8 +1550,31 @@ function renderDetailsFilterControls() {
         <button type="button" id="details-auto-scan-btn" class="${autoScanEnabled ? "active-toggle" : "secondary"}">${autoScanEnabled ? "Auto-Scan: On" : "Auto-Scan: Off"}</button>
       </div>
       ${captureHtml}
+      <div class="device-name-box">
+        <div class="detail-key" style="margin-bottom:6px;">This Device Name (Shown to Other Devices)</div>
+        <div class="device-name-row">
+          <input type="text" id="device-name-input" class="modal-input" maxlength="40" value="${escapeHtml(getLocalDeviceName())}" placeholder="${escapeHtml(getDefaultDeviceLabel())}" />
+          <button type="button" id="save-device-name-btn" class="secondary">Save</button>
+        </div>
+      </div>
     </div>
   `;
+
+  const saveDevNameBtn = document.getElementById("save-device-name-btn");
+  if (saveDevNameBtn) {
+    saveDevNameBtn.onclick = async () => {
+      const inp = document.getElementById("device-name-input");
+      const saved = saveLocalDeviceName(inp ? inp.value : "");
+      if (inp) inp.value = saved;
+      if (isPaused && !isUsingRemoteSpeaker() && typeof initSpotifyPlayer === "function") {
+        setStatus(`Device renamed to "${saved}" — reconnecting...`);
+        isConnectingPlayer = false;
+        await initSpotifyPlayer();
+      } else {
+        setStatus(`Device name saved as "${saved}" (applies next session)`);
+      }
+    };
+  }
 
   const lyricBtn = document.getElementById("details-lyric-mute-btn");
   if (lyricBtn) lyricBtn.onclick = () => toggleLyricMute();
@@ -1957,6 +1984,11 @@ async function togglePlayPause() {
   }
 
   if (player) {
+    // When resuming locally from paused, check whether another device is actively using the account first
+    if (isPaused) {
+      const decision = await confirmPlaybackTakeoverIfNeeded();
+      if (decision !== "proceed") return;
+    }
     // Track whether the user intentionally paused so the Auto-Mix watchdog never overrides a manual pause
     userRequestedPause = !isPaused;
     if (!userRequestedPause) {
@@ -1964,6 +1996,167 @@ async function togglePlayPause() {
     }
     player.togglePlay();
   }
+}
+
+// --- Multi-Device Playback Protection (In-Use Banner, Pre-Takeover Prompt & Handoff Notice) ---
+function hideOtherDeviceBanner() {
+  const el = document.getElementById("other-device-banner");
+  if (el) el.style.display = "none";
+}
+
+function renderOtherDeviceBanner(info) {
+  const banner = document.getElementById("other-device-banner");
+  const textEl = document.getElementById("other-device-banner-text");
+  if (!banner || !textEl) return;
+  if (!info || !info.deviceId || dismissedOtherDeviceId === info.deviceId) {
+    banner.style.display = "none";
+    return;
+  }
+  const trackBit = info.trackName
+    ? ` — <strong>${escapeHtml(info.trackName)}</strong>${info.artistName ? ` by ${escapeHtml(info.artistName)}` : ""}`
+    : "";
+  textEl.innerHTML = `<strong>Account in use:</strong> ${escapeHtml(info.deviceName)} is currently playing${trackBit}.`;
+  banner.style.display = "flex";
+}
+
+function attachToOtherDevice(info) {
+  if (!info || !info.deviceId) return;
+  targetPlaybackDeviceId = info.deviceId;
+  activeCastDeviceName = info.deviceName || "Other Device";
+  if (typeof info.volumePercent === "number" && info.volumePercent > 0) {
+    activeCastDeviceVolume = info.volumePercent;
+    preAutoMuteVolume = info.volumePercent / 100;
+  }
+  wasLocallyPlayingOnThisDevice = false;
+  lastRemotePollMs = 0;
+  hideOtherDeviceBanner();
+  updateCastButtonState();
+  setStatus(`Controlling ${activeCastDeviceName}`);
+}
+
+async function fetchActiveOtherDeviceState() {
+  if (!accessToken || !navigator.onLine) return null;
+  const activeDev = getActiveTargetDeviceId();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    let st = null;
+    try {
+      const token = await getValidToken();
+      if (!token) return null;
+      const res = await fetch("https://api.spotify.com/v1/me/player", {
+        headers: { Authorization: "Bearer " + token },
+        signal: controller.signal,
+      });
+      if (res.status === 204 || !res.ok) return null;
+      st = await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!st || !st.is_playing || !st.device || !st.device.id) return null;
+    if (st.device.id === deviceId || st.device.id === activeDev) return null;
+    const item = st.item || null;
+    return {
+      deviceId: st.device.id,
+      deviceName: st.device.name || "Another Device",
+      deviceType: st.device.type || "",
+      volumePercent: typeof st.device.volume_percent === "number" ? st.device.volume_percent : null,
+      trackName: item && item.name ? item.name : "",
+      artistName: item && Array.isArray(item.artists) ? item.artists.map((a) => a.name).join(", ") : "",
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function checkOtherDevicePlayback(force = false) {
+  if (!accessToken || !navigator.onLine) return;
+  // Skip idle check while this device is actively playing or already controlling a remote device
+  if (!force && (!isPaused || isUsingRemoteSpeaker())) {
+    hideOtherDeviceBanner();
+    return;
+  }
+  const info = await fetchActiveOtherDeviceState();
+  lastOtherDeviceState = info;
+  if (info) {
+    if (dismissedOtherDeviceId && dismissedOtherDeviceId !== info.deviceId) {
+      dismissedOtherDeviceId = null;
+    }
+    renderOtherDeviceBanner(info);
+  } else {
+    hideOtherDeviceBanner();
+  }
+}
+
+function startOtherDeviceIdleMonitor() {
+  if (otherDevicePollInterval) clearInterval(otherDevicePollInterval);
+  otherDevicePollInterval = setInterval(() => {
+    if (document.visibilityState === "visible" && isPaused && !isUsingRemoteSpeaker() && !currentRssEpisodeObj) {
+      checkOtherDevicePlayback(false);
+    }
+  }, 20000);
+}
+
+function openTakeoverModal(info) {
+  const modal = document.getElementById("takeover-modal");
+  const msgEl = document.getElementById("takeover-msg");
+  if (!modal || !msgEl) return Promise.resolve("proceed");
+  const trackLine = info.trackName
+    ? ` playing <strong>${escapeHtml(info.trackName)}</strong>${info.artistName ? ` by ${escapeHtml(info.artistName)}` : ""}`
+    : "";
+  msgEl.innerHTML =
+    `<strong>${escapeHtml(info.deviceName)}</strong> is currently active on this Spotify account${trackLine}.<br><br>` +
+    `Playing on <strong>${escapeHtml(getLocalDeviceName())}</strong> will stop playback on that device.`;
+  modal.style.display = "flex";
+  if (typeof pushModalHistoryState === "function") pushModalHistoryState("takeover-modal");
+  return new Promise((resolve) => {
+    pendingTakeoverResolver = resolve;
+  });
+}
+
+function closeTakeoverModal(fromPopstate = false, decision = "cancel") {
+  const modal = document.getElementById("takeover-modal");
+  if (modal) modal.style.display = "none";
+  if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("takeover-modal", fromPopstate === true);
+  if (pendingTakeoverResolver) {
+    const fn = pendingTakeoverResolver;
+    pendingTakeoverResolver = null;
+    fn(decision);
+  }
+}
+
+async function confirmPlaybackTakeoverIfNeeded(opts = {}) {
+  if (opts && opts.skipTakeoverCheck) return "proceed";
+  // Already actively playing on this device or already controlling the chosen remote speaker
+  if (!isPaused && !isUsingRemoteSpeaker()) return "proceed";
+  if (isUsingRemoteSpeaker()) return "proceed";
+
+  const info = await fetchActiveOtherDeviceState();
+  lastOtherDeviceState = info;
+  if (!info) {
+    hideOtherDeviceBanner();
+    return "proceed";
+  }
+
+  // Avoid prompting twice in a row within 30s if user just chose to take over from the same device
+  if (recentTakeoverApprovedDeviceId === info.deviceId && Date.now() - recentTakeoverApprovedAtMs < 30000) {
+    hideOtherDeviceBanner();
+    return "proceed";
+  }
+
+  const decision = await openTakeoverModal(info);
+  if (decision === "proceed") {
+    recentTakeoverApprovedDeviceId = info.deviceId;
+    recentTakeoverApprovedAtMs = Date.now();
+    hideOtherDeviceBanner();
+    return "proceed";
+  }
+  if (decision === "control-other") {
+    attachToOtherDevice(info);
+    return "control-other";
+  }
+  renderOtherDeviceBanner(info);
+  return "cancel";
 }
 
 async function syncShuffleState(state) {
@@ -2393,11 +2586,16 @@ async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffl
     showError("Audio player is not ready yet. Check the status line above or tap Retry Audio.");
     return;
   }
+  const takeoverDecision = await confirmPlaybackTakeoverIfNeeded(opts);
+  if (takeoverDecision !== "proceed") return false;
   const safeList = (tracks || []).filter(isCleanTrack);
   if (!safeList.length) {
     showError("No clean tracks available to play in this playlist.");
     return;
   }
+
+  const takeoverDecision = await confirmPlaybackTakeoverIfNeeded();
+  if (takeoverDecision !== "proceed") return;
 
   try {
     userRequestedPause = false;
@@ -2476,7 +2674,8 @@ async function playSearchedSongAsStation(track) {
   document.getElementById("radio-input").value = query;
 
   // Start the clicked song right away (zero wait!)
-  await playTrackList([track], 0, { sourceType: "search", skipAutoStock: true });
+  const started = await playTrackList([track], 0, { sourceType: "search", skipAutoStock: true });
+  if (started === false) return;
   curatedStationTracks = [track];
 
   // Resolve genre & auto-reset session taste if the user switched to a different genre
@@ -3193,6 +3392,8 @@ async function playTrackList(tracksOrUris, offsetIndex, opts = {}) {
     showError("Audio player is not ready yet. Check the status line above or tap Retry Audio.");
     return;
   }
+  const takeoverDecision = await confirmPlaybackTakeoverIfNeeded(opts);
+  if (takeoverDecision !== "proceed") return false;
   try {
     userRequestedPause = false;
     managedUriPlayback = true;
@@ -3273,7 +3474,7 @@ async function initSpotifyPlayer() {
     }
 
     player = new Spotify.Player({
-      name: "Clean Music",
+      name: getLocalDeviceName(),
       getOAuthToken: async (cb) => {
         const freshToken = await getValidToken();
         cb(freshToken);
@@ -3288,10 +3489,12 @@ async function initSpotifyPlayer() {
       }
       isConnectingPlayer = false;
       document.getElementById("retry-audio-btn").style.display = "none";
-      setStatus("Step 3/3: Ready to play");
+      setStatus(`Step 3/3: Ready (${getLocalDeviceName()})`);
       document.getElementById("player-bar").style.display = "flex";
       applyNext3CollapseState();
       startSeekPolling();
+      checkOtherDevicePlayback(true);
+      startOtherDeviceIdleMonitor();
     });
 
     player.addListener("not_ready", () => {
@@ -3303,10 +3506,27 @@ async function initSpotifyPlayer() {
     });
 
     player.addListener("player_state_changed", (state) => {
-      if (!state || currentRssEpisodeObj) return;
+      if (currentRssEpisodeObj) return;
+      // Spotify SDK passes null when another device takes over playback from this browser
+      if (!state) {
+        if (wasLocallyPlayingOnThisDevice && !isUsingRemoteSpeaker()) {
+          wasLocallyPlayingOnThisDevice = false;
+          isPaused = true;
+          userRequestedPause = true;
+          setPlayPauseButtonState(true);
+          syncLyricClock(currentPositionMs, false);
+          setStatus("Playback moved to another device");
+          checkOtherDevicePlayback(true);
+        }
+        return;
+      }
       isPaused = state.paused;
       if (!state.paused) {
+        wasLocallyPlayingOnThisDevice = true;
         userRequestedPause = false;
+        hideOtherDeviceBanner();
+      } else if (userRequestedPause) {
+        wasLocallyPlayingOnThisDevice = false;
       }
       if (!managedUriPlayback) {
         shuffleEnabled = Boolean(state.shuffle);

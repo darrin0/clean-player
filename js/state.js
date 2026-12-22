@@ -34,6 +34,7 @@ const PODCAST_SPEED_STORAGE_KEY = "clean_player_podcast_speed_v1";
 const USER_VOLUME_STORAGE_KEY = "clean_player_user_volume_v1";
 const NAV_STATE_STORAGE_KEY = "clean_player_nav_state_v1";
 const WORD_MUTES_STORAGE_KEY = "clean_player_word_mutes_v1";
+const DEVICE_NAME_STORAGE_KEY = "clean_player_device_name_v1";
 
 const MAX_RECENT_TRACKS = 15;
 const LYRIC_LOOKAHEAD_MS = 140; // Tight hardware lead time for 40ms interpolated precision clock
@@ -108,6 +109,45 @@ let playingQueueSourceType = "none"; // "playlist" | "station" | "search" | "rec
 let activeTabName = "playlists";
 let currentPlaylistId = null;
 let currentPlaylistName = "";
+let wasLocallyPlayingOnThisDevice = false;
+let lastOtherDeviceState = null;
+let dismissedOtherDeviceId = null;
+let recentTakeoverApprovedDeviceId = null;
+let recentTakeoverApprovedAtMs = 0;
+let pendingTakeoverResolver = null;
+let otherDevicePollInterval = null;
+
+function getDefaultDeviceLabel() {
+  const ua = navigator.userAgent || "";
+  if (/iPhone/i.test(ua)) return "Clean Music (iPhone)";
+  if (/iPad/i.test(ua)) return "Clean Music (iPad)";
+  if (/Android/i.test(ua)) return "Clean Music (Android)";
+  if (/CrOS/i.test(ua)) return "Clean Music (Chromebook)";
+  if (/Windows/i.test(ua)) return "Clean Music (Windows)";
+  if (/Macintosh|Mac OS X/i.test(ua)) return "Clean Music (Mac)";
+  if (/Linux/i.test(ua)) return "Clean Music (Linux)";
+  return "Clean Music (Web)";
+}
+
+function getLocalDeviceName() {
+  try {
+    const saved = (localStorage.getItem(DEVICE_NAME_STORAGE_KEY) || "").trim();
+    if (saved) return saved.slice(0, 40);
+  } catch (e) {}
+  return getDefaultDeviceLabel();
+}
+
+function saveLocalDeviceName(rawName) {
+  const cleaned = String(rawName || "").trim().slice(0, 40);
+  try {
+    if (cleaned) {
+      localStorage.setItem(DEVICE_NAME_STORAGE_KEY, cleaned);
+    } else {
+      localStorage.removeItem(DEVICE_NAME_STORAGE_KEY);
+    }
+  } catch (e) {}
+  return getLocalDeviceName();
+}
 let currentPlaylistUri = null;
 let currentPlaylistTracks = [];
 let currentPodcastShows = [];

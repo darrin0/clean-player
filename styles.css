@@ -735,6 +735,67 @@ svg.icon-sm {
   margin-bottom: 10px;
 }
 
+.other-device-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 0.83rem;
+  line-height: 1.38;
+  margin-bottom: 10px;
+}
+
+.other-device-banner-text {
+  flex: 1;
+  min-width: 180px;
+}
+
+.other-device-banner-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.other-device-banner-actions button {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+}
+
+.takeover-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.takeover-actions button {
+  width: 100%;
+}
+
+.device-name-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--row-divider);
+}
+
+.device-name-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.device-name-row input {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 .error-box {
   background: var(--error-bg);
   border: 1px solid var(--error-border);

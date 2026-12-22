@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=27" />
+  <link rel="stylesheet" href="./styles.css?v=28" />
   <title>Clean Music — Clean Suite</title>
 </head>
 <body data-skin="dark">
@@ -82,6 +82,14 @@
       </div>
 
       <div id="error-banner" class="error-box" role="alert" aria-live="assertive" style="display:none;"></div>
+
+      <div id="other-device-banner" class="other-device-banner" role="status" aria-live="polite" style="display:none;">
+        <div id="other-device-banner-text" class="other-device-banner-text"></div>
+        <div class="other-device-banner-actions">
+          <button id="other-device-control-btn" type="button" class="secondary">Control</button>
+          <button id="other-device-dismiss-btn" type="button" class="secondary">Dismiss</button>
+        </div>
+      </div>
 
       <div id="playlists-view">
         <div id="view-header" class="section-header-bar">
@@ -306,6 +314,23 @@
     </div>
   </div>
 
+  <div id="takeover-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Another Device Is Playing">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Another Device Is Playing</div>
+        <button id="close-takeover-btn" class="secondary">Cancel</button>
+      </div>
+      <div id="takeover-msg" class="confirm-text">
+        Another device is currently using this Spotify account. Starting playback here will stop playback there.
+      </div>
+      <div class="takeover-actions">
+        <button id="confirm-takeover-play-btn" type="button">Play Here Anyway</button>
+        <button id="confirm-takeover-control-btn" type="button" class="secondary">Control That Device</button>
+        <button id="cancel-takeover-btn" type="button" class="secondary">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Fixed bottom player bar: Up Next at top, Now Playing + Scrubber + Secondary Toggles in middle, prominent Prev / Play-Pause / Next anchored at the very bottom -->
   <div id="player-bar" class="player-bar" role="region" aria-label="Audio Player">
     <div class="player-inner">
@@ -387,13 +412,13 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./js/state.js?v=27"></script>
-  <script src="./js/auth.js?v=27"></script>
-  <script src="./js/lyrics.js?v=27"></script>
-  <script src="./js/autoscan.js?v=27"></script>
-  <script src="./js/genre.js?v=27"></script>
-  <script src="./js/rss.js?v=27"></script>
-  <script src="./js/spotify.js?v=27"></script>
-  <script src="./js/app.js?v=27"></script>
+  <script src="./js/state.js?v=28"></script>
+  <script src="./js/auth.js?v=28"></script>
+  <script src="./js/lyrics.js?v=28"></script>
+  <script src="./js/autoscan.js?v=28"></script>
+  <script src="./js/genre.js?v=28"></script>
+  <script src="./js/rss.js?v=28"></script>
+  <script src="./js/spotify.js?v=28"></script>
+  <script src="./js/app.js?v=28"></script>
 </body>
 </html>

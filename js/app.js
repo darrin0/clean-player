@@ -239,7 +239,7 @@ function initPwaInstallHelper() {
       return 'To install Clean Music on iPhone/iPad: tap Share (↑) in Safari, then tap "Add to Home Screen".';
     }
     if (/Android/i.test(ua)) {
-      return 'To install Clean Music: tap the menu (⋮) → "Install app". If opened from Clean Suite app, tap ⋮ → "Open in Chrome" first.';
+      return 'To install Clean Music: tap the menu (⋮) → "Install app". If opened from Clean Studio app, tap ⋮ → "Open in Chrome" first.';
     }
     return 'To install Clean Music: click the Install icon in your browser address bar, or open menu (⋮) → "Install Clean Music".';
   };

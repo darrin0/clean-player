@@ -211,9 +211,8 @@ function registerPwaServiceWorker() {
         window.location.reload();
       }
     });
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    });
+    // Register immediately so Chrome evaluates PWA installability without waiting for external SDKs
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 }
 
@@ -225,46 +224,78 @@ function initPwaInstallHelper() {
   const dismissBtn = document.getElementById("pwa-install-dismiss-btn");
   if (!banner || !textEl || !installBtn || !dismissBtn) return;
 
+  if (window.__cleanInstallPrompt) {
+    deferredPwaInstallPrompt = window.__cleanInstallPrompt;
+  }
+
   const isStandalone =
     window.matchMedia("(display-mode: standalone)").matches ||
     window.navigator.standalone === true;
   const requestedInstall = new URLSearchParams(window.location.search).get("install") === "1";
 
+  const getMusicInstallHint = () => {
+    const ua = navigator.userAgent || "";
+    if (/iPhone|iPad|iPod/i.test(ua)) {
+      return 'To install Clean Music on iPhone/iPad: tap Share (↑) in Safari, then tap "Add to Home Screen".';
+    }
+    if (/Android/i.test(ua)) {
+      return 'To install Clean Music: tap the menu (⋮) → "Install app". If opened from Clean Suite app, tap ⋮ → "Open in Chrome" first.';
+    }
+    return 'To install Clean Music: click the Install icon in your browser address bar, or open menu (⋮) → "Install Clean Music".';
+  };
+
   const showBanner = (canPrompt) => {
     if (isStandalone) return;
-    if (canPrompt) {
+    if (canPrompt && deferredPwaInstallPrompt) {
       textEl.textContent = "Install Clean Music to your home screen for standalone app mode.";
       installBtn.style.display = "inline-flex";
     } else {
-      textEl.textContent = "To install Clean Music, open your browser menu (⋮ or Share) and tap Install App / Add to Home Screen.";
+      textEl.textContent = getMusicInstallHint();
       installBtn.style.display = "none";
     }
     banner.style.display = "flex";
   };
 
+  const handleInstallReady = () => {
+    if (window.__cleanInstallPrompt) {
+      deferredPwaInstallPrompt = window.__cleanInstallPrompt;
+    }
+    if (deferredPwaInstallPrompt && (requestedInstall || banner.style.display === "flex")) {
+      showBanner(true);
+    }
+  };
+
+  window.addEventListener("clean-install-ready", handleInstallReady);
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredPwaInstallPrompt = event;
-    if (requestedInstall) {
-      showBanner(true);
-    }
+    window.__cleanInstallPrompt = event;
+    handleInstallReady();
   });
 
   window.addEventListener("appinstalled", () => {
     deferredPwaInstallPrompt = null;
+    window.__cleanInstallPrompt = null;
     banner.style.display = "none";
   });
 
   installBtn.addEventListener("click", async () => {
-    if (!deferredPwaInstallPrompt) return;
-    deferredPwaInstallPrompt.prompt();
+    if (!deferredPwaInstallPrompt) {
+      showBanner(false);
+      return;
+    }
+    const promptEvent = deferredPwaInstallPrompt;
+    deferredPwaInstallPrompt = null;
+    window.__cleanInstallPrompt = null;
+    promptEvent.prompt();
     try {
-      const choice = await deferredPwaInstallPrompt.userChoice;
+      const choice = await promptEvent.userChoice;
       if (choice && choice.outcome === "accepted") {
         banner.style.display = "none";
+        return;
       }
     } catch (e) {}
-    deferredPwaInstallPrompt = null;
+    showBanner(false);
   });
 
   dismissBtn.addEventListener("click", () => {
@@ -272,11 +303,15 @@ function initPwaInstallHelper() {
   });
 
   if (requestedInstall && !isStandalone) {
-    setTimeout(() => {
-      if (banner.style.display === "none") {
-        showBanner(Boolean(deferredPwaInstallPrompt));
-      }
-    }, 650);
+    if (deferredPwaInstallPrompt) {
+      showBanner(true);
+    } else {
+      setTimeout(() => {
+        if (banner.style.display === "none") {
+          showBanner(Boolean(deferredPwaInstallPrompt));
+        }
+      }, 1500);
+    }
   }
 }
 

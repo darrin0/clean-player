@@ -246,10 +246,24 @@ function initPwaInstallHelper() {
     return 'To install Clean Music: click the Install icon in your browser address bar, or open menu (⋮) → "Install Clean Music".';
   };
 
+  const isAndroid = /Android/i.test(navigator.userAgent || "");
+  const buildChromeIntentUrl = () => {
+    const target = `${window.location.origin}/?install=1`;
+    const hostAndPath = `${window.location.host}/?install=1`;
+    return `intent://${hostAndPath}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(target)};end`;
+  };
+
   const showBanner = (canPrompt) => {
     if (isStandalone) return;
     if (canPrompt && deferredPwaInstallPrompt) {
       textEl.textContent = "Install Clean Music to your home screen for standalone app mode.";
+      installBtn.textContent = "Install App";
+      installBtn.dataset.mode = "prompt";
+      installBtn.style.display = "inline-flex";
+    } else if (isAndroid) {
+      textEl.textContent = getMusicInstallHint();
+      installBtn.textContent = "Open in Chrome";
+      installBtn.dataset.mode = "chrome";
       installBtn.style.display = "inline-flex";
     } else {
       textEl.textContent = getMusicInstallHint();
@@ -282,6 +296,10 @@ function initPwaInstallHelper() {
   });
 
   installBtn.addEventListener("click", async () => {
+    if (installBtn.dataset.mode === "chrome" && !deferredPwaInstallPrompt && isAndroid) {
+      window.location.href = buildChromeIntentUrl();
+      return;
+    }
     if (!deferredPwaInstallPrompt) {
       showBanner(false);
       return;

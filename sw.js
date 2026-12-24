@@ -1,5 +1,5 @@
 // Cache identifier and core static assets that make up the offline app shell
-const CACHE_NAME = "clean-player-shell-v37";
+const CACHE_NAME = "clean-player-shell-v38";
 const APP_SHELL_URLS = [
   "./",
   "./index.html",

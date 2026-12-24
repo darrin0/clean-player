@@ -930,6 +930,7 @@ async function loadSyncedLyricsForTrack(track) {
         setLyricStatusBadge("Lyrics: Off");
       } else if (extractedWindows.length > 0) {
         activeMuteWindows = extractedWindows;
+        maybeReportQuestionableMuteCount(full, extractedWindows);
         // Persist the computed word-level timestamps so future plays load them immediately
         const allAiLocked = extractedWindows.every((w) => isAiLockedSource(w.source));
         saveWordMuteRecordForTrack(full, extractedWindows, false);
@@ -952,6 +953,7 @@ async function loadSyncedLyricsForTrack(track) {
       }
     } else if (activeRecord && Array.isArray(activeRecord.windows) && activeRecord.windows.length > 0) {
       activeMuteWindows = activeRecord.windows.slice();
+      maybeReportQuestionableMuteCount(full, activeMuteWindows);
       if (!activeRecord.calibrated && typeof configureAutoScanForTrack === "function") {
         configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(activeMuteWindows));
       }
@@ -1173,7 +1175,32 @@ async function evaluateSyncedLyricAutoMute(posMs) {
   }
 }
 
+function maybeReportQuestionableMuteCount(track, windows) {
+  if (typeof studioFamilyState === "undefined" || !studioFamilyState.paired || !track || !track.uri) return;
+  const thresh = Number(studioFamilyState.policy?.music?.flagMuteThreshold || 5);
+  const count = Array.isArray(windows) ? windows.length : 0;
+  if (count < thresh || reportedQuestionableTrackUris.has(track.uri)) return;
+  reportedQuestionableTrackUris.add(track.uri);
+  const artist = (track.artists || []).map((a) => a.name).join(", ") || "Unknown artist";
+  reportStudioMusicEvent({
+    severity: "questionable",
+    category: "high_lyric_mutes",
+    summary: `Track needed ${count} lyric mutes: "${track.name || "Untitled"}" — ${artist}`,
+    detail: `Track: ${track.name || "Untitled"}\nArtist: ${artist}\nMuted profanity cues: ${count} (threshold: ${thresh})`,
+    meta: { trackName: track.name || "", artist, muteCount: count },
+  });
+}
+
 async function toggleLyricMute() {
+  if (
+    typeof studioFamilyState !== "undefined" &&
+    studioFamilyState.paired &&
+    studioFamilyState.policy?.music?.strictLyricMuteLocked !== false &&
+    lyricMuteEnabled
+  ) {
+    setStatus("Lyric Mute is locked ON by Clean Studio Parent Portal");
+    return;
+  }
   lyricMuteEnabled = !lyricMuteEnabled;
   saveLyricMuteSettingToStorage(lyricMuteEnabled);
   updateLyricMuteButton();

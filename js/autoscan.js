@@ -663,6 +663,15 @@ function processAutoScanTick() {
 }
 
 function toggleAutoScan() {
+  if (
+    typeof studioFamilyState !== "undefined" &&
+    studioFamilyState.paired &&
+    studioFamilyState.policy?.music?.autoScanAllowed === false &&
+    !autoScanEnabled
+  ) {
+    setStatus("Auto-Scan is disabled by Clean Studio Parent Portal");
+    return;
+  }
   autoScanEnabled = !autoScanEnabled;
   saveAutoScanSettingToStorage(autoScanEnabled);
   if (!autoScanEnabled && autoScanCaptureActive) {

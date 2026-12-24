@@ -335,11 +335,32 @@ async function stopRssPlaybackIfActive() {
 async function playRssEpisode(episode, index = -1) {
   clearError();
   if (!episode || !episode.audioUrl) return;
+  const blockReason = typeof getStudioPlaybackBlockReason === "function" ? getStudioPlaybackBlockReason() : "";
+  if (blockReason) {
+    showError(blockReason);
+    return;
+  }
+  if (
+    typeof studioFamilyState !== "undefined" &&
+    studioFamilyState.paired &&
+    studioFamilyState.policy?.music?.podcastsAllowed === false
+  ) {
+    showError("Podcasts are turned off for your profile in Clean Studio Parent Portal.");
+    return;
+  }
   if (!isSafePodcastMetadata({
     explicit: episode.explicit,
     title: episode.name,
     author: episode.artists?.[0]?.name || "",
   })) {
+    if (typeof reportStudioMusicEvent === "function") {
+      reportStudioMusicEvent({
+        severity: "block",
+        category: "blocked_podcast",
+        summary: `Blocked explicit/filtered podcast: "${episode.name || "Episode"}"`,
+        detail: `Episode: ${episode.name || ""}\nAuthor: ${episode.artists?.[0]?.name || ""}`,
+      });
+    }
     showError("Blocked episode by Clean Music filter.");
     return;
   }

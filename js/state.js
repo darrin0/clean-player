@@ -362,10 +362,85 @@ function isExplicitFlagged(val) {
   return s === "true" || s === "yes" || s === "explicit";
 }
 
+const STUDIO_DEVICE_KEY = "clean_studio_device_token_v1";
+let studioFamilyState = { paired: false, childName: "", familyName: "", paused: false, policy: null };
+const reportedQuestionableTrackUris = new Set();
+
+function getStoredStudioDevice() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STUDIO_DEVICE_KEY) || "null");
+    if (raw && typeof raw.token === "string" && raw.token) return raw;
+  } catch (e) {}
+  return null;
+}
+
+function saveStoredStudioDevice(data) {
+  try {
+    if (!data) localStorage.removeItem(STUDIO_DEVICE_KEY);
+    else localStorage.setItem(STUDIO_DEVICE_KEY, JSON.stringify(data));
+  } catch (e) {}
+}
+
+function isStudioQuietHoursNow() {
+  const p = studioFamilyState.policy;
+  if (!studioFamilyState.paired || !p || !p.quietHoursEnabled) return false;
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const toMin = (hhmm) => {
+    const [h, m] = String(hhmm || "00:00").split(":").map(Number);
+    return h * 60 + m;
+  };
+  const start = toMin(p.quietStart);
+  const end = toMin(p.quietEnd);
+  if (start === end) return false;
+  return start < end ? mins >= start && mins < end : mins >= start || mins < end;
+}
+
+function getStudioPlaybackBlockReason() {
+  if (!studioFamilyState.paired) return "";
+  if (studioFamilyState.paused) {
+    return `Clean Music is paused by your parent in Clean Studio (${studioFamilyState.childName || "Family Profile"}).`;
+  }
+  if (studioFamilyState.policy?.music?.enabled === false) {
+    return "Clean Music is currently turned off for your profile in Clean Studio Parent Portal.";
+  }
+  if (isStudioQuietHoursNow()) {
+    return `Clean Music is resting for Quiet Hours (${studioFamilyState.policy.quietStart} to ${studioFamilyState.policy.quietEnd}).`;
+  }
+  return "";
+}
+
+function reportStudioMusicEvent(evt) {
+  const dev = getStoredStudioDevice();
+  if (!dev || !dev.token) return;
+  fetch("/api/studio/event", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Studio-Device-Token": dev.token,
+    },
+    body: JSON.stringify(evt),
+  }).catch(() => {});
+}
+
+function containsStudioCustomBlockedWord(text) {
+  const words = studioFamilyState.paired && Array.isArray(studioFamilyState.policy?.customBlockedWords)
+    ? studioFamilyState.policy.customBlockedWords
+    : [];
+  if (!text || words.length === 0) return false;
+  const lower = String(text).toLowerCase();
+  return words.some((w) => {
+    const clean = String(w || "").trim().toLowerCase();
+    if (clean.length < 2) return false;
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`\\b${escaped}\\b`, "i").test(lower);
+  });
+}
+
 function containsBlockedWord(text) {
   if (!text) return false;
   const str = String(text);
-  return BLOCKED_WORD_PATTERNS.some((rx) => rx.test(str));
+  return BLOCKED_WORD_PATTERNS.some((rx) => rx.test(str)) || containsStudioCustomBlockedWord(str);
 }
 
 function isSafePodcastMetadata({ explicit = false, title = "", author = "", categories = [] }) {
@@ -382,7 +457,14 @@ function isSafePodcastMetadata({ explicit = false, title = "", author = "", cate
 }
 
 function isCleanTrack(track) {
-  return Boolean(track && track.uri && track.explicit !== true && !containsBlockedWord(track.name || ""));
+  const artistStr = Array.isArray(track?.artists) ? track.artists.map((a) => a.name).join(" ") : "";
+  return Boolean(
+    track &&
+    track.uri &&
+    track.explicit !== true &&
+    !containsBlockedWord(track.name || "") &&
+    !containsStudioCustomBlockedWord(artistStr)
+  );
 }
 
 function indexTracks(tracks) {

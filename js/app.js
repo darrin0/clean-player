@@ -14,6 +14,7 @@ function isAnyAppModalOpen() {
     "delete-playlist-modal",
     "devices-modal",
     "takeover-modal",
+    "family-modal",
   ];
   return modalIds.some((id) => {
     const el = document.getElementById(id);
@@ -29,6 +30,7 @@ function closeAllModalsSilently() {
   closeDetailsModal(true);
   closeDevicesModal(true);
   if (typeof closeTakeoverModal === "function") closeTakeoverModal(true, "cancel");
+  if (typeof closeFamilyModal === "function") closeFamilyModal(true);
 }
 
 function pushModalHistoryState(modalId) {
@@ -690,6 +692,7 @@ document.addEventListener("keydown", (e) => {
     closeDetailsModal();
     closeDevicesModal();
     if (typeof closeTakeoverModal === "function") closeTakeoverModal(false, "cancel");
+    if (typeof closeFamilyModal === "function") closeFamilyModal(false);
     return;
   }
   const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
@@ -699,6 +702,240 @@ document.addEventListener("keydown", (e) => {
     togglePlayPause();
   }
 });
+
+// --- Clean Studio Family Link Modal & Policy Sync ---
+function closeFamilyModal(fromPopstate = false) {
+  const modal = document.getElementById("family-modal");
+  if (modal && modal.style.display === "flex") {
+    modal.style.display = "none";
+    popModalHistoryIfTop("family-modal", fromPopstate);
+  }
+}
+
+function openFamilyModal() {
+  const modal = document.getElementById("family-modal");
+  if (!modal) return;
+  const pairView = document.getElementById("family-pair-view");
+  const linkedView = document.getElementById("family-linked-view");
+  const linkedInfo = document.getElementById("family-linked-info");
+  const pairErr = document.getElementById("family-pair-error");
+  const unlinkErr = document.getElementById("family-unlink-error");
+  if (pairErr) pairErr.style.display = "none";
+  if (unlinkErr) unlinkErr.style.display = "none";
+
+  const dev = getStoredStudioDevice();
+  if (dev && dev.token) {
+    if (pairView) pairView.style.display = "none";
+    if (linkedView) linkedView.style.display = "block";
+    if (linkedInfo) {
+      linkedInfo.textContent = `Linked to ${studioFamilyState.childName || dev.childName || "Child Profile"} (${studioFamilyState.familyName || dev.familyName || "Clean Studio Family"}). Rules, lyric-mute locks, and alerts sync automatically.`;
+    }
+    const pinInp = document.getElementById("family-unlink-pin-input");
+    if (pinInp) pinInp.value = "";
+  } else {
+    if (linkedView) linkedView.style.display = "none";
+    if (pairView) pairView.style.display = "block";
+    const codeInp = document.getElementById("family-pair-code-input");
+    if (codeInp) codeInp.value = "";
+  }
+  modal.style.display = "flex";
+  pushModalHistoryState("family-modal");
+}
+
+function applyStudioFamilyPolicyUI() {
+  const btn = document.getElementById("family-link-btn");
+  const banner = document.getElementById("family-pause-banner");
+  const podcastsTab = document.getElementById("tab-podcasts-btn");
+  const dev = getStoredStudioDevice();
+
+  if (btn) {
+    if (studioFamilyState.paired && studioFamilyState.childName) {
+      btn.textContent = studioFamilyState.childName;
+      btn.className = "active-toggle";
+    } else if (dev && dev.childName) {
+      btn.textContent = dev.childName;
+      btn.className = "secondary";
+    } else {
+      btn.textContent = "Family";
+      btn.className = "secondary";
+    }
+  }
+
+  const blockReason = getStudioPlaybackBlockReason();
+  if (banner) {
+    if (blockReason) {
+      banner.textContent = blockReason;
+      banner.style.display = "block";
+    } else {
+      banner.style.display = "none";
+    }
+  }
+
+  // Immediately pause active playback if parent paused apps or quiet hours started
+  if (blockReason) {
+    if (currentRssEpisodeObj && rssAudio && !rssAudio.paused) {
+      rssAudio.pause();
+    }
+    if (player && !isPaused) {
+      try { player.pause(); } catch (e) {}
+    }
+  }
+
+  if (studioFamilyState.paired && studioFamilyState.policy?.music) {
+    const mu = studioFamilyState.policy.music;
+    if (mu.strictLyricMuteLocked !== false && !lyricMuteEnabled) {
+      lyricMuteEnabled = true;
+      saveLyricMuteSettingToStorage(true);
+      updateLyricMuteButton();
+    }
+    if (mu.autoScanAllowed === false && autoScanEnabled) {
+      autoScanEnabled = false;
+      saveAutoScanSettingToStorage(false);
+      if (typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && typeof stopAutoScanCapture === "function") {
+        stopAutoScanCapture(true);
+      }
+      if (typeof refreshAutoScanUi === "function") refreshAutoScanUi();
+    }
+    if (podcastsTab) {
+      podcastsTab.style.display = mu.podcastsAllowed === false ? "none" : "";
+      if (mu.podcastsAllowed === false && activeTabName === "podcasts") {
+        setActiveTab("playlists", { skipFocus: true });
+      }
+    }
+  } else if (podcastsTab) {
+    podcastsTab.style.display = "";
+  }
+}
+
+async function syncStudioFamilyPolicy() {
+  const dev = getStoredStudioDevice();
+  if (!dev || !dev.token) {
+    studioFamilyState = { paired: false, childName: "", familyName: "", paused: false, policy: null };
+    applyStudioFamilyPolicyUI();
+    return;
+  }
+  try {
+    const res = await fetch("/api/studio/policy", {
+      headers: { "X-Studio-Device-Token": dev.token },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.revoked) {
+        saveStoredStudioDevice(null);
+        studioFamilyState = { paired: false, childName: "", familyName: "", paused: false, policy: null };
+        setStatus("Device unlinked from Clean Studio by parent");
+      } else if (data.paired) {
+        studioFamilyState = {
+          paired: true,
+          childName: data.childName || dev.childName || "",
+          familyName: data.familyName || dev.familyName || "",
+          paused: Boolean(data.paused),
+          policy: data.policy || null,
+        };
+        saveStoredStudioDevice({ ...dev, childName: studioFamilyState.childName, familyName: studioFamilyState.familyName });
+      }
+    }
+  } catch (e) {}
+  applyStudioFamilyPolicyUI();
+}
+
+async function claimStudioMusicCode(code) {
+  const label = typeof getLocalDeviceName === "function" ? getLocalDeviceName() : "Clean Music";
+  const res = await fetch("/api/studio/pair", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, deviceLabel: label || "Clean Music" }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.paired) throw new Error(data.error || "Could not pair device.");
+  saveStoredStudioDevice({ token: data.deviceToken, childName: data.childName, familyName: data.familyName });
+  studioFamilyState = {
+    paired: true,
+    childName: data.childName,
+    familyName: data.familyName,
+    paused: Boolean(data.paused),
+    policy: data.policy || null,
+  };
+  applyStudioFamilyPolicyUI();
+  setStatus(`Linked to ${data.childName}'s Clean Studio profile`);
+}
+
+function initStudioFamilyLink() {
+  const openBtn = document.getElementById("family-link-btn");
+  const closeBtn = document.getElementById("close-family-modal-btn");
+  const modal = document.getElementById("family-modal");
+  const pairForm = document.getElementById("family-pair-form");
+  const unlinkForm = document.getElementById("family-unlink-form");
+
+  if (openBtn) openBtn.onclick = openFamilyModal;
+  if (closeBtn) closeBtn.onclick = () => closeFamilyModal(false);
+  if (modal) modal.onclick = (e) => { if (e.target.id === "family-modal") closeFamilyModal(false); };
+
+  if (pairForm) {
+    pairForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("family-pair-error");
+      if (errEl) errEl.style.display = "none";
+      const code = (document.getElementById("family-pair-code-input")?.value || "").trim();
+      try {
+        await claimStudioMusicCode(code);
+        closeFamilyModal(false);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.message;
+          errEl.style.display = "block";
+        }
+      }
+    };
+  }
+
+  if (unlinkForm) {
+    unlinkForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("family-unlink-error");
+      if (errEl) errEl.style.display = "none";
+      const dev = getStoredStudioDevice();
+      const pin = (document.getElementById("family-unlink-pin-input")?.value || "").trim();
+      try {
+        const res = await fetch("/api/studio/unlink", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deviceToken: dev?.token || "", pin }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Incorrect Family PIN.");
+        saveStoredStudioDevice(null);
+        studioFamilyState = { paired: false, childName: "", familyName: "", paused: false, policy: null };
+        applyStudioFamilyPolicyUI();
+        closeFamilyModal(false);
+        setStatus("Device unlinked from Clean Studio");
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.message;
+          errEl.style.display = "block";
+        }
+      }
+    };
+  }
+
+  // Auto-pair via ?pair=123456 link from Clean Studio Parent Portal
+  const pairParam = new URLSearchParams(window.location.search).get("pair");
+  if (pairParam && /^\d{6}$/.test(pairParam)) {
+    try {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("pair");
+      window.history.replaceState({}, "", cleanUrl.toString());
+    } catch (e) {}
+    claimStudioMusicCode(pairParam).catch((err) => showError(err.message));
+  }
+
+  applyStudioFamilyPolicyUI();
+  syncStudioFamilyPolicy();
+  setInterval(syncStudioFamilyPolicy, 60000);
+}
+
+initStudioFamilyLink();
 
 // --- Boot: verify OAuth state on callback, restore session, and connect the audio player ---
 (async function init() {

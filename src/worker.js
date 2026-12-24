@@ -3,6 +3,13 @@
 // + Workers AI Audio Clip Scanner (/api/scan-clip)
 // =========================================================
 
+import {
+  claimPairingCode,
+  recordStudioActivityAndNotify,
+  resolvePairedDevice,
+  unlinkDeviceWithPin,
+} from "./studio-lib.js";
+
 const MAX_BODY_BYTES = 32768;
 const MAX_AUDIO_BODY_BYTES = 1600000; // ~1.6 MB cap (supports up to ~16s of 16kHz mono WAV in base64)
 const MAX_WINDOWS_PER_SONG = 60;
@@ -75,13 +82,109 @@ function getCorsHeaders(request) {
   const origin = request?.headers?.get("Origin") || "";
   const headers = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-Studio-Device-Token",
     "Vary": "Origin",
   };
   if (origin && isAllowedOrigin(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
   }
   return headers;
+}
+
+async function touchStudioDeviceLastSeen(env, deviceId) {
+  if (!env?.STUDIO_DB || !deviceId) return;
+  try {
+    await env.STUDIO_DB.prepare("UPDATE device_links SET last_seen_at = ? WHERE id = ?")
+      .bind(new Date().toISOString(), deviceId)
+      .run();
+  } catch {}
+}
+
+async function handleStudioPair(request, env) {
+  if (!env?.STUDIO_DB) {
+    return jsonResponse({ ok: false, error: "Clean Studio Family Accounts database is not connected." }, 503, request);
+  }
+  const rawText = await readBoundedText(request, 2048);
+  if (rawText === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413, request);
+  let body;
+  try { body = JSON.parse(rawText || "{}"); } catch { return jsonResponse({ ok: false, error: "Invalid JSON" }, 400, request); }
+  const result = await claimPairingCode(env.STUDIO_DB, body.code, "music", body.deviceLabel || "Clean Music");
+  if (!result.ok) {
+    return jsonResponse({ ok: false, error: result.error }, result.status || 400, request);
+  }
+  return jsonResponse({
+    ok: true,
+    paired: true,
+    deviceToken: result.deviceToken,
+    deviceId: result.deviceId,
+    familyName: result.familyName,
+    childId: result.childId,
+    childName: result.childName,
+    paused: result.paused,
+    policy: result.policy,
+  }, 200, request);
+}
+
+async function handleStudioUnlink(request, env) {
+  if (!env?.STUDIO_DB) {
+    return jsonResponse({ ok: true, unlinked: true }, 200, request);
+  }
+  const rawText = await readBoundedText(request, 2048);
+  if (rawText === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413, request);
+  let body;
+  try { body = JSON.parse(rawText || "{}"); } catch { return jsonResponse({ ok: false, error: "Invalid JSON" }, 400, request); }
+  const token = body.deviceToken || request.headers.get("X-Studio-Device-Token") || "";
+  const result = await unlinkDeviceWithPin(env.STUDIO_DB, token, String(body.pin || "").trim());
+  if (!result.ok) {
+    return jsonResponse({ ok: false, error: result.error }, result.status || 401, request);
+  }
+  return jsonResponse({ ok: true, unlinked: true }, 200, request);
+}
+
+async function handleStudioPolicy(request, env, ctx) {
+  const token = request.headers.get("X-Studio-Device-Token") || "";
+  if (!env?.STUDIO_DB || !token) {
+    return jsonResponse({ ok: true, paired: false }, 200, request);
+  }
+  const paired = await resolvePairedDevice(env.STUDIO_DB, token);
+  if (!paired) {
+    return jsonResponse({ ok: true, paired: false, revoked: true }, 200, request);
+  }
+  if (ctx) ctx.waitUntil(touchStudioDeviceLastSeen(env, paired.deviceId));
+  return jsonResponse({
+    ok: true,
+    paired: true,
+    childName: paired.childName,
+    familyName: paired.familyName,
+    paused: paired.paused,
+    policy: paired.policy,
+  }, 200, request);
+}
+
+async function handleStudioEvent(request, env, ctx) {
+  const token = request.headers.get("X-Studio-Device-Token") || "";
+  if (!env?.STUDIO_DB || !token) {
+    return jsonResponse({ ok: true, recorded: false }, 200, request);
+  }
+  const paired = await resolvePairedDevice(env.STUDIO_DB, token);
+  if (!paired) {
+    return jsonResponse({ ok: false, revoked: true }, 401, request);
+  }
+  const rawText = await readBoundedText(request, 8192);
+  if (rawText === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413, request);
+  let body;
+  try { body = JSON.parse(rawText || "{}"); } catch { return jsonResponse({ ok: false, error: "Invalid JSON" }, 400, request); }
+  const work = recordStudioActivityAndNotify(env, paired, {
+    app: "music",
+    severity: body.severity || "questionable",
+    category: body.category || "music",
+    summary: body.summary || "Clean Music safety event",
+    detail: body.detail || "",
+    meta: body.meta && typeof body.meta === "object" ? body.meta : {},
+  });
+  if (ctx) ctx.waitUntil(work);
+  else await work;
+  return jsonResponse({ ok: true, recorded: true }, 200, request);
 }
 
 function jsonResponse(payload, status = 200, request = null) {
@@ -540,7 +643,7 @@ async function handleScanClip(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/api/")) {
@@ -557,6 +660,19 @@ export default {
       }
 
       try {
+        if (url.pathname === "/api/studio/pair" && request.method === "POST") {
+          return await handleStudioPair(request, env);
+        }
+        if (url.pathname === "/api/studio/unlink" && request.method === "POST") {
+          return await handleStudioUnlink(request, env);
+        }
+        if (url.pathname === "/api/studio/policy" && request.method === "GET") {
+          return await handleStudioPolicy(request, env, ctx);
+        }
+        if (url.pathname === "/api/studio/event" && request.method === "POST") {
+          return await handleStudioEvent(request, env, ctx);
+        }
+
         if (url.pathname === "/api/scan-clip" && request.method === "POST") {
           return await handleScanClip(request, env);
         }

@@ -1950,6 +1950,11 @@ async function toggleMute() {
 }
 
 async function togglePlayPause() {
+  const pauseReason = typeof getStudioPlaybackBlockReason === "function" ? getStudioPlaybackBlockReason() : "";
+  if (pauseReason && (isPaused || (currentRssEpisodeObj && rssAudio && rssAudio.paused))) {
+    showError(pauseReason);
+    return;
+  }
   if (currentRssEpisodeObj && rssAudio) {
     if (rssAudio.paused) {
       userRequestedPause = false;
@@ -3384,6 +3389,11 @@ async function saveCuratedStationAsPlaylist() {
 
 async function playTrackList(tracksOrUris, offsetIndex, opts = {}) {
   clearError();
+  const blockReason = typeof getStudioPlaybackBlockReason === "function" ? getStudioPlaybackBlockReason() : "";
+  if (blockReason) {
+    showError(blockReason);
+    return false;
+  }
   await stopRssPlaybackIfActive();
   const activeDev = getActiveTargetDeviceId();
   if (!activeDev) {

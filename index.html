@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=32" />
+  <link rel="stylesheet" href="./styles.css?v=33" />
   <title>Clean Music — Clean Studio</title>
   <script>
     window.__cleanInstallPrompt = null;
@@ -48,6 +48,7 @@
           <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6M2 20h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span id="devices-btn-label">Cast</span>
         </button>
+        <button id="family-link-btn" class="secondary" type="button" title="Clean Studio Family Link">Family</button>
         <button id="logout-btn" class="secondary" style="display:none;">Log Out</button>
       </div>
     </div>
@@ -61,6 +62,8 @@
         <button id="pwa-install-dismiss-btn" type="button" class="secondary">Dismiss</button>
       </div>
     </div>
+
+    <div id="family-pause-banner" class="error-box" role="status" aria-live="polite" style="display:none; margin-bottom:10px;"></div>
 
     <div id="offline-banner" class="offline-banner" role="status" aria-live="polite" style="display:none;">
       Offline mode: Player UI and cached lists are loaded, but Spotify streaming and search require an internet connection.
@@ -339,6 +342,51 @@
     </div>
   </div>
 
+  <div id="family-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Clean Studio Family Link">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Clean Studio Family Link</div>
+        <button id="close-family-modal-btn" class="secondary">Close</button>
+      </div>
+      <div id="family-pair-view">
+        <div class="confirm-text">Enter the 6-digit pairing code from Clean Studio → Parent Portal to sync child rules &amp; alerts.</div>
+        <form id="family-pair-form">
+          <input
+            id="family-pair-code-input"
+            type="text"
+            inputmode="numeric"
+            maxlength="6"
+            class="modal-input"
+            placeholder="6-digit code (e.g. 123456)"
+            autocomplete="off"
+          />
+          <div id="family-pair-error" class="error-box" style="display:none;margin-bottom:8px;"></div>
+          <div class="confirm-actions">
+            <button type="submit">Link Device</button>
+          </div>
+        </form>
+      </div>
+      <div id="family-linked-view" style="display:none;">
+        <div id="family-linked-info" class="confirm-text"></div>
+        <form id="family-unlink-form">
+          <input
+            id="family-unlink-pin-input"
+            type="password"
+            inputmode="numeric"
+            maxlength="24"
+            class="modal-input"
+            placeholder="Enter Family Parent PIN to unlink"
+            autocomplete="off"
+          />
+          <div id="family-unlink-error" class="error-box" style="display:none;margin-bottom:8px;"></div>
+          <div class="confirm-actions">
+            <button type="submit" class="danger-solid">Unlink This Device</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <!-- Fixed bottom player bar: Up Next at top, Now Playing + Scrubber + Secondary Toggles in middle, prominent Prev / Play-Pause / Next anchored at the very bottom -->
   <div id="player-bar" class="player-bar" role="region" aria-label="Audio Player">
     <div class="player-inner">
@@ -420,13 +468,13 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./js/state.js?v=32"></script>
-  <script src="./js/auth.js?v=32"></script>
-  <script src="./js/lyrics.js?v=32"></script>
-  <script src="./js/autoscan.js?v=32"></script>
-  <script src="./js/genre.js?v=32"></script>
-  <script src="./js/rss.js?v=32"></script>
-  <script src="./js/spotify.js?v=32"></script>
-  <script src="./js/app.js?v=32"></script>
+  <script src="./js/state.js?v=33"></script>
+  <script src="./js/auth.js?v=33"></script>
+  <script src="./js/lyrics.js?v=33"></script>
+  <script src="./js/autoscan.js?v=33"></script>
+  <script src="./js/genre.js?v=33"></script>
+  <script src="./js/rss.js?v=33"></script>
+  <script src="./js/spotify.js?v=33"></script>
+  <script src="./js/app.js?v=33"></script>
 </body>
 </html>

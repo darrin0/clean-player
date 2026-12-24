@@ -27,6 +27,11 @@
       "binding": "DB",
       "database_name": "clean-player-mutes",
       "database_id": "8fdc6df6-89ff-414a-a47f-5c6d87bf6c14"
+    },
+    {
+      "binding": "STUDIO_DB",
+      "database_name": "clean-studio-db",
+      "database_id": "e1f8e240-e6eb-4025-a2aa-89fe59c51124"
     }
   ]
 }

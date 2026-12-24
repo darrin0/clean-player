@@ -7,6 +7,7 @@ import {
   claimPairingCode,
   recordStudioActivityAndNotify,
   resolvePairedDevice,
+  submitStudioBugReport,
   unlinkDeviceWithPin,
 } from "./studio-lib.js";
 
@@ -660,6 +661,14 @@ export default {
       }
 
       try {
+        if (url.pathname === "/api/bug-report" && request.method === "POST") {
+          const rawText = await readBoundedText(request, 16384);
+          if (rawText === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413, request);
+          let body;
+          try { body = JSON.parse(rawText || "{}"); } catch { return jsonResponse({ ok: false, error: "Invalid JSON" }, 400, request); }
+          const result = await submitStudioBugReport(request, env, body, "music");
+          return jsonResponse(result, result.ok ? 201 : result.status || 400, request);
+        }
         if (url.pathname === "/api/studio/pair" && request.method === "POST") {
           return await handleStudioPair(request, env);
         }

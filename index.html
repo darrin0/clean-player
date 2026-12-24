@@ -10,7 +10,8 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=35" />
+  <link rel="stylesheet" href="./styles.css?v=36" />
+  <link rel="stylesheet" href="./bug-report.css" />
   <title>Clean Music — Clean Studio</title>
   <script>
     window.__cleanInstallPrompt = null;
@@ -49,6 +50,7 @@
           <span id="devices-btn-label">Cast</span>
         </button>
         <button id="family-link-btn" class="secondary" type="button" title="Clean Studio Family Link">Family</button>
+        <button id="reportBugBtn" class="secondary" type="button" title="Report a Bug">Bug</button>
         <button id="logout-btn" class="secondary" style="display:none;">Log Out</button>
       </div>
     </div>
@@ -468,13 +470,14 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./js/state.js?v=35"></script>
-  <script src="./js/auth.js?v=35"></script>
-  <script src="./js/lyrics.js?v=35"></script>
-  <script src="./js/autoscan.js?v=35"></script>
-  <script src="./js/genre.js?v=35"></script>
-  <script src="./js/rss.js?v=35"></script>
-  <script src="./js/spotify.js?v=35"></script>
-  <script src="./js/app.js?v=35"></script>
+  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v37"></script>
+  <script src="./js/state.js?v=36"></script>
+  <script src="./js/auth.js?v=36"></script>
+  <script src="./js/lyrics.js?v=36"></script>
+  <script src="./js/autoscan.js?v=36"></script>
+  <script src="./js/genre.js?v=36"></script>
+  <script src="./js/rss.js?v=36"></script>
+  <script src="./js/spotify.js?v=36"></script>
+  <script src="./js/app.js?v=36"></script>
 </body>
 </html>

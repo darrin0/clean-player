@@ -247,11 +247,6 @@ function initPwaInstallHelper() {
   };
 
   const isAndroid = /Android/i.test(navigator.userAgent || "");
-  const buildChromeIntentUrl = () => {
-    const target = `${window.location.origin}/?install=1`;
-    const hostAndPath = `${window.location.host}/?install=1`;
-    return `intent://${hostAndPath}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(target)};end`;
-  };
 
   const showBanner = (canPrompt) => {
     if (isStandalone) return;
@@ -261,9 +256,10 @@ function initPwaInstallHelper() {
       installBtn.dataset.mode = "prompt";
       installBtn.style.display = "inline-flex";
     } else if (isAndroid) {
-      textEl.textContent = getMusicInstallHint();
-      installBtn.textContent = "Open in Chrome";
-      installBtn.dataset.mode = "chrome";
+      textEl.textContent =
+        'To install Clean Music: if you see "Open in Chrome" under ⋮ (top-right), tap it first — then tap ⋮ → "Install app".';
+      installBtn.textContent = "Copy Link";
+      installBtn.dataset.mode = "copy";
       installBtn.style.display = "inline-flex";
     } else {
       textEl.textContent = getMusicInstallHint();
@@ -296,8 +292,13 @@ function initPwaInstallHelper() {
   });
 
   installBtn.addEventListener("click", async () => {
-    if (installBtn.dataset.mode === "chrome" && !deferredPwaInstallPrompt && isAndroid) {
-      window.location.href = buildChromeIntentUrl();
+    if (installBtn.dataset.mode === "copy" && !deferredPwaInstallPrompt) {
+      try {
+        await navigator.clipboard.writeText(`${window.location.origin}/?install=1`);
+        textEl.textContent = "Link copied! Open Chrome, paste into the address bar, and tap Install.";
+      } catch {
+        textEl.textContent = "Open clean-player.tvstandselect.workers.dev directly in Chrome to install.";
+      }
       return;
     }
     if (!deferredPwaInstallPrompt) {
@@ -323,15 +324,7 @@ function initPwaInstallHelper() {
   });
 
   if (requestedInstall && !isStandalone) {
-    if (deferredPwaInstallPrompt) {
-      showBanner(true);
-    } else {
-      setTimeout(() => {
-        if (banner.style.display === "none") {
-          showBanner(Boolean(deferredPwaInstallPrompt));
-        }
-      }, 1500);
-    }
+    showBanner(Boolean(deferredPwaInstallPrompt));
   }
 }
 

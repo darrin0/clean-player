@@ -460,13 +460,30 @@ header {
 }
 
 .header-inner {
+  position: relative;
   max-width: 720px;
   margin: 0 auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: nowrap;
+}
+
+.header-overflow-menu {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.header-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  padding: 0 !important;
 }
 
 h1 {
@@ -1622,6 +1639,44 @@ svg.icon-sm {
 .transport-row button.play-pause-hero svg.icon {
   width: 28px;
   height: 28px;
+}
+
+@media (max-width: 640px) {
+  header .cs-logo-music {
+    width: 34px;
+    height: 34px;
+  }
+  header .header-actions .header-menu-btn {
+    display: inline-flex;
+  }
+  .header-overflow-menu {
+    display: none;
+  }
+  .header-overflow-menu.open {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 192px;
+    padding: 10px;
+    border-radius: 12px;
+    background: var(--modal-bg);
+    border: 1px solid var(--border);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+    z-index: 60;
+  }
+  .header-overflow-menu.open .skin-select,
+  .header-overflow-menu.open button.secondary,
+  .header-overflow-menu.open button.active-toggle {
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    font-size: 0.84rem;
+    text-align: left;
+  }
 }
 
 @media (max-width: 390px) {

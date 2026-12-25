@@ -5,7 +5,31 @@
 let isHandlingPopstate = false;
 let suppressNextPopstateCount = 0;
 
+function closeHeaderMenu(fromPopstate = false) {
+  const menu = document.getElementById("header-overflow-menu");
+  const btn = document.getElementById("header-menu-btn");
+  if (!menu || !menu.classList.contains("open")) return;
+  menu.classList.remove("open");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+  if (typeof popModalHistoryIfTop === "function") popModalHistoryIfTop("header-overflow-menu", fromPopstate === true);
+}
+
+function toggleHeaderMenu() {
+  const menu = document.getElementById("header-overflow-menu");
+  const btn = document.getElementById("header-menu-btn");
+  if (!menu) return;
+  if (menu.classList.contains("open")) {
+    closeHeaderMenu(false);
+  } else {
+    menu.classList.add("open");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    if (typeof pushModalHistoryState === "function") pushModalHistoryState("header-overflow-menu");
+  }
+}
+
 function isAnyAppModalOpen() {
+  const headerMenu = document.getElementById("header-overflow-menu");
+  if (headerMenu && headerMenu.classList.contains("open")) return true;
   const modalIds = [
     "details-modal",
     "playlist-modal",
@@ -23,6 +47,7 @@ function isAnyAppModalOpen() {
 }
 
 function closeAllModalsSilently() {
+  closeHeaderMenu(true);
   closePlaylistModal(true);
   closeCreatePlaylistModal(true);
   closeRenamePlaylistModal(true);
@@ -682,6 +707,32 @@ document.getElementById("retry-audio-btn").onclick = () => {
   initSpotifyPlayer();
 };
 
+// Mobile header overflow menu wiring (Theme, Family, Feedback, Log Out)
+const headerMenuBtn = document.getElementById("header-menu-btn");
+if (headerMenuBtn) {
+  headerMenuBtn.onclick = (e) => {
+    e.stopPropagation();
+    toggleHeaderMenu();
+  };
+}
+const headerOverflowMenu = document.getElementById("header-overflow-menu");
+if (headerOverflowMenu) {
+  headerOverflowMenu.addEventListener("click", (e) => {
+    if (e.target.closest("button")) {
+      closeHeaderMenu(true);
+    }
+  });
+  headerOverflowMenu.addEventListener("change", () => {
+    closeHeaderMenu(false);
+  });
+}
+document.addEventListener("click", (e) => {
+  const menu = document.getElementById("header-overflow-menu");
+  if (menu && menu.classList.contains("open") && !e.target.closest("#header-overflow-menu") && !e.target.closest("#header-menu-btn")) {
+    closeHeaderMenu(false);
+  }
+});
+
 // Safe logout: remove only Spotify/PKCE credentials and nav state while preserving RSS feeds, skin, speed, and history
 document.getElementById("logout-btn").onclick = () => {
   clearSpotifyAuthStorage();
@@ -696,6 +747,7 @@ document.getElementById("next-btn").onclick = playNextTrackSmart;
 // Keyboard accessibility: Escape closes any open modal, Space toggles playback when not typing
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    closeHeaderMenu(false);
     closePlaylistModal();
     closeCreatePlaylistModal();
     closeRenamePlaylistModal();

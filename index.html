@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=36" />
+  <link rel="stylesheet" href="./styles.css?v=37" />
   <link rel="stylesheet" href="./bug-report.css" />
   <title>Clean Music — Clean Studio</title>
   <script>
@@ -35,23 +35,28 @@
         </div>
       </div>
       <div class="header-actions">
-        <select id="skin-select" class="skin-select" aria-label="Choose theme">
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
-          <option value="midnight">Midnight Gold</option>
-          <option value="linen">Warm Linen</option>
-          <option value="ocean">Ocean</option>
-          <option value="retro">Synthwave</option>
-          <option value="3d">Studio 3D</option>
-          <option value="girly">Rose</option>
-        </select>
         <button id="devices-btn" class="secondary cast-header-btn" style="display:none;" aria-label="Cast to speaker" title="Cast to speaker">
           <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6M2 20h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span id="devices-btn-label">Cast</span>
         </button>
-        <button id="family-link-btn" class="secondary" type="button" title="Clean Studio Family Link">Family</button>
-        <button id="reportBugBtn" class="secondary" type="button" title="Report a Bug or Request a Feature">Feedback</button>
-        <button id="logout-btn" class="secondary" style="display:none;">Log Out</button>
+        <div id="header-overflow-menu" class="header-overflow-menu">
+          <select id="skin-select" class="skin-select" aria-label="Choose theme">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="midnight">Midnight Gold</option>
+            <option value="linen">Warm Linen</option>
+            <option value="ocean">Ocean</option>
+            <option value="retro">Synthwave</option>
+            <option value="3d">Studio 3D</option>
+            <option value="girly">Rose</option>
+          </select>
+          <button id="family-link-btn" class="secondary" type="button" title="Clean Studio Family Link">Family</button>
+          <button id="reportBugBtn" class="secondary" type="button" title="Report a Bug or Request a Feature">Feedback</button>
+          <button id="logout-btn" class="secondary" style="display:none;">Log Out</button>
+        </div>
+        <button id="header-menu-btn" type="button" class="secondary header-menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="header-overflow-menu" title="Theme, Family, Feedback &amp; Account">
+          <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><line x1="4" y1="18" x2="20" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
       </div>
     </div>
   </header>
@@ -470,14 +475,14 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v39"></script>
-  <script src="./js/state.js?v=36"></script>
-  <script src="./js/auth.js?v=36"></script>
-  <script src="./js/lyrics.js?v=36"></script>
-  <script src="./js/autoscan.js?v=36"></script>
-  <script src="./js/genre.js?v=36"></script>
-  <script src="./js/rss.js?v=36"></script>
-  <script src="./js/spotify.js?v=36"></script>
-  <script src="./js/app.js?v=36"></script>
+  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v40"></script>
+  <script src="./js/state.js?v=37"></script>
+  <script src="./js/auth.js?v=37"></script>
+  <script src="./js/lyrics.js?v=37"></script>
+  <script src="./js/autoscan.js?v=37"></script>
+  <script src="./js/genre.js?v=37"></script>
+  <script src="./js/rss.js?v=37"></script>
+  <script src="./js/spotify.js?v=37"></script>
+  <script src="./js/app.js?v=37"></script>
 </body>
 </html>

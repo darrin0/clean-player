@@ -4,9 +4,11 @@
 // =========================================================
 
 import {
+  authenticateParentForApps,
   claimPairingCode,
   recordStudioActivityAndNotify,
   resolvePairedDevice,
+  resolveStudioAccess,
   submitStudioBugReport,
   unlinkDeviceWithPin,
 } from "./studio-lib.js";
@@ -142,19 +144,32 @@ async function handleStudioUnlink(request, env) {
   return jsonResponse({ ok: true, unlinked: true }, 200, request);
 }
 
+async function handleStudioParentLogin(request, env) {
+  const rawText = await readBoundedText(request, 2048);
+  if (rawText === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413, request);
+  let body;
+  try { body = JSON.parse(rawText || "{}"); } catch { return jsonResponse({ ok: false, error: "Invalid JSON" }, 400, request); }
+  const result = await authenticateParentForApps(env, body.email, body.password);
+  if (!result.ok) {
+    return jsonResponse({ ok: false, error: result.error }, result.status || 401, request);
+  }
+  return jsonResponse(result, 200, request);
+}
+
 async function handleStudioPolicy(request, env, ctx) {
   const token = request.headers.get("X-Studio-Device-Token") || "";
   if (!env?.STUDIO_DB || !token) {
-    return jsonResponse({ ok: true, paired: false }, 200, request);
+    return jsonResponse({ ok: true, paired: false, linkRequired: Boolean(env?.STUDIO_DB) }, 200, request);
   }
-  const paired = await resolvePairedDevice(env.STUDIO_DB, token);
+  const paired = await resolveStudioAccess(env, token);
   if (!paired) {
-    return jsonResponse({ ok: true, paired: false, revoked: true }, 200, request);
+    return jsonResponse({ ok: true, paired: false, revoked: true, linkRequired: true }, 200, request);
   }
-  if (ctx) ctx.waitUntil(touchStudioDeviceLastSeen(env, paired.deviceId));
+  if (ctx && paired.deviceId) ctx.waitUntil(touchStudioDeviceLastSeen(env, paired.deviceId));
   return jsonResponse({
     ok: true,
     paired: true,
+    isParent: Boolean(paired.isParent),
     childName: paired.childName,
     familyName: paired.familyName,
     paused: paired.paused,
@@ -167,9 +182,12 @@ async function handleStudioEvent(request, env, ctx) {
   if (!env?.STUDIO_DB || !token) {
     return jsonResponse({ ok: true, recorded: false }, 200, request);
   }
-  const paired = await resolvePairedDevice(env.STUDIO_DB, token);
+  const paired = await resolveStudioAccess(env, token);
   if (!paired) {
     return jsonResponse({ ok: false, revoked: true }, 401, request);
+  }
+  if (paired.isParent) {
+    return jsonResponse({ ok: true, recorded: false }, 200, request);
   }
   const rawText = await readBoundedText(request, 8192);
   if (rawText === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413, request);
@@ -671,6 +689,9 @@ export default {
         }
         if (url.pathname === "/api/studio/pair" && request.method === "POST") {
           return await handleStudioPair(request, env);
+        }
+        if (url.pathname === "/api/studio/parent-login" && request.method === "POST") {
+          return await handleStudioParentLogin(request, env);
         }
         if (url.pathname === "/api/studio/unlink" && request.method === "POST") {
           return await handleStudioUnlink(request, env);

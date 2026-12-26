@@ -1,5 +1,5 @@
 // Cache identifier and core static assets that make up the offline app shell
-const CACHE_NAME = "clean-player-shell-v44";
+const CACHE_NAME = "clean-player-shell-v45";
 const APP_SHELL_URLS = [
   "./",
   "./index.html",
@@ -9,23 +9,25 @@ const APP_SHELL_URLS = [
   "./bug-report.js",
   "./parent-allowlist.css",
   "./parent-allowlist.js",
+  "./link-gate.css",
+  "./link-gate.js",
   "./studio-sync.js",
   "./js/install-hook.js",
   "./js/install-page.js",
-  "./styles.css?v=41",
+  "./styles.css?v=42",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/logo-music.png",
-  "./js/state.js?v=41",
-  "./js/auth.js?v=41",
-  "./js/lyrics.js?v=41",
-  "./js/karaoke.js?v=41",
-  "./js/autoscan.js?v=41",
-  "./js/genre.js?v=41",
-  "./js/rss.js?v=41",
-  "./js/spotify.js?v=41",
-  "./js/app.js?v=41"
+  "./js/state.js?v=42",
+  "./js/auth.js?v=42",
+  "./js/lyrics.js?v=42",
+  "./js/karaoke.js?v=42",
+  "./js/autoscan.js?v=42",
+  "./js/genre.js?v=42",
+  "./js/rss.js?v=42",
+  "./js/spotify.js?v=42",
+  "./js/app.js?v=42"
 ];
 
 // Install phase: precache the app shell and activate the new worker immediately

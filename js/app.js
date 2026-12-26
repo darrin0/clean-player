@@ -791,14 +791,24 @@ function openFamilyModal() {
   if (unlinkErr) unlinkErr.style.display = "none";
 
   const dev = getStoredStudioDevice();
+  const isParent = Boolean(dev && (dev.isParent || (dev.token && dev.token.startsWith("csparent_"))));
   if (dev && dev.token) {
     if (pairView) pairView.style.display = "none";
     if (linkedView) linkedView.style.display = "block";
     if (linkedInfo) {
-      linkedInfo.textContent = `Linked to ${studioFamilyState.childName || dev.childName || "Child Profile"} (${studioFamilyState.familyName || dev.familyName || "Clean Studio Family"}). Rules, lyric-mute locks, and alerts sync automatically.`;
+      linkedInfo.textContent = isParent
+        ? `Signed in as Parent: ${studioFamilyState.childName || dev.childName || "Parent"} (${studioFamilyState.familyName || dev.familyName || "Clean Studio"}). Adult Clean mode is active across Clean AI, Clean Music, and Clean Browser.`
+        : `Linked to ${studioFamilyState.childName || dev.childName || "Child Profile"} (${studioFamilyState.familyName || dev.familyName || "Clean Studio Family"}). Rules, lyric-mute locks, and alerts sync automatically.`;
     }
     const pinInp = document.getElementById("family-unlink-pin-input");
-    if (pinInp) pinInp.value = "";
+    const unlinkBtn = document.querySelector("#family-unlink-form button[type='submit']");
+    if (pinInp) {
+      pinInp.value = "";
+      pinInp.style.display = isParent ? "none" : "";
+    }
+    if (unlinkBtn) {
+      unlinkBtn.textContent = isParent ? "Sign Out Parent Mode (All 3 Apps)" : "Unlink This Device";
+    }
   } else {
     if (linkedView) linkedView.style.display = "none";
     if (pairView) pairView.style.display = "block";
@@ -879,6 +889,9 @@ async function syncStudioFamilyPolicy() {
   if (!dev || !dev.token) {
     studioFamilyState = { paired: false, childName: "", familyName: "", paused: false, policy: null };
     applyStudioFamilyPolicyUI();
+    if (window.CleanStudioLinkGate && !new URLSearchParams(window.location.search).get("pair")) {
+      window.CleanStudioLinkGate.lock("");
+    }
     return;
   }
   try {
@@ -888,19 +901,35 @@ async function syncStudioFamilyPolicy() {
     });
     if (res.ok) {
       const data = await res.json();
-      if (data.revoked) {
+      if (data.revoked || data.linkRequired) {
         saveStoredStudioDevice(null);
         studioFamilyState = { paired: false, childName: "", familyName: "", paused: false, policy: null };
+        if (currentRssEpisodeObj && rssAudio && !rssAudio.paused) rssAudio.pause();
+        if (player && !isPaused) { try { player.pause(); } catch (e) {} }
         setStatus("Device unlinked from Clean Studio by parent");
+        if (window.CleanStudioLinkGate) {
+          window.CleanStudioLinkGate.lock(
+            data.revoked
+              ? "This device was unlinked by a parent. Enter a new 6-digit pairing code (or sign in as a parent) to continue."
+              : ""
+          );
+        }
       } else if (data.paired) {
         studioFamilyState = {
           paired: true,
+          isParent: Boolean(data.isParent || dev.isParent || dev.token.startsWith("csparent_")),
           childName: data.childName || dev.childName || "",
           familyName: data.familyName || dev.familyName || "",
           paused: Boolean(data.paused),
           policy: data.policy || null,
         };
-        saveStoredStudioDevice({ ...dev, childName: studioFamilyState.childName, familyName: studioFamilyState.familyName });
+        saveStoredStudioDevice({
+          ...dev,
+          childName: studioFamilyState.childName,
+          familyName: studioFamilyState.familyName,
+          isParent: studioFamilyState.isParent,
+        });
+        if (window.CleanStudioLinkGate) window.CleanStudioLinkGate.unlock();
       }
     }
   } catch (e) {}
@@ -1011,7 +1040,10 @@ function initStudioFamilyLink() {
       cleanUrl.searchParams.delete("pair");
       window.history.replaceState({}, "", cleanUrl.toString());
     } catch (e) {}
-    claimStudioMusicCode(pairParam).catch((err) => showError(err.message));
+    claimStudioMusicCode(pairParam).catch((err) => {
+      showError(err.message);
+      if (window.CleanStudioLinkGate) window.CleanStudioLinkGate.lock(err.message);
+    });
   }
 
   applyStudioFamilyPolicyUI();

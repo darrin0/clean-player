@@ -588,6 +588,9 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
     setLyricStatusBadge("Official Clean Edit", "armed");
     setStatus(`Switched to official Clean / Radio Edit: "${cleanEditTrack.name}"`);
     renderNextThreeSongs(null);
+    if (typeof refreshKaraokeViewForTrack === "function") {
+      refreshKaraokeViewForTrack(cleanEditTrack, false);
+    }
     return true;
   } catch (e) {
     return false;
@@ -792,6 +795,9 @@ async function loadSyncedLyricsForTrack(track) {
   currentSyncedTrackUri = track.uri;
   syncedLyricLines = [];
   activeMuteWindows = [];
+  if (typeof refreshKaraokeViewForTrack === "function") {
+    refreshKaraokeViewForTrack(track, false);
+  }
 
   if (isEpisodeUri(track.uri) || isRssEpisodeUri(track.uri)) {
     if (typeof configureAutoScanForTrack === "function") configureAutoScanForTrack(null, "idle");
@@ -924,6 +930,12 @@ async function loadSyncedLyricsForTrack(track) {
 
     if (lrcText) {
       syncedLyricLines = parseLrcLines(lrcText);
+      if (typeof storeKaraokeLyricsInCache === "function") {
+        storeKaraokeLyricsInCache(track.uri, lrcText, "");
+      }
+      if (typeof refreshKaraokeViewForTrack === "function") {
+        refreshKaraokeViewForTrack(full, true);
+      }
       const extractedWindows = extractWordMuteWindowsFromLrc(syncedLyricLines);
 
       if (!lyricMuteEnabled) {

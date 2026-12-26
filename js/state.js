@@ -523,13 +523,17 @@ function clearError() {
 
 function setPlayPauseButtonState(paused) {
   const btn = document.getElementById("play-pause-btn");
-  if (!btn) return;
-  if (paused) {
-    btn.setAttribute("aria-label", "Play");
-    btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>`;
-  } else {
-    btn.setAttribute("aria-label", "Pause");
-    btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z"/></svg>`;
+  if (btn) {
+    if (paused) {
+      btn.setAttribute("aria-label", "Play");
+      btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>`;
+    } else {
+      btn.setAttribute("aria-label", "Pause");
+      btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z"/></svg>`;
+    }
+  }
+  if (typeof syncKaraokePlayPauseIcon === "function") {
+    syncKaraokePlayPauseIcon(paused);
   }
 }
 

@@ -377,6 +377,9 @@ async function playRssEpisode(episode, index = -1) {
   currentRssEpisodeObj = episode;
   currentPlayingTrack = episode;
   setLyricStatusBadge("");
+  if (typeof refreshKaraokeViewForTrack === "function") {
+    refreshKaraokeViewForTrack(episode, false);
+  }
   indexTracks([episode]);
   recordRecentlyPlayed(episode);
   updateMediaSessionMetadata(episode);

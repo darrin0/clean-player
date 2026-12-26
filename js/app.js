@@ -32,6 +32,7 @@ function isAnyAppModalOpen() {
   if (headerMenu && headerMenu.classList.contains("open")) return true;
   const modalIds = [
     "details-modal",
+    "karaoke-modal",
     "playlist-modal",
     "create-playlist-modal",
     "rename-playlist-modal",
@@ -53,6 +54,7 @@ function closeAllModalsSilently() {
   closeRenamePlaylistModal(true);
   closeDeletePlaylistModal(true);
   closeDetailsModal(true);
+  if (typeof closeKaraokeModal === "function") closeKaraokeModal(true);
   closeDevicesModal(true);
   if (typeof closeTakeoverModal === "function") closeTakeoverModal(true, "cancel");
   if (typeof closeFamilyModal === "function") closeFamilyModal(true);
@@ -517,6 +519,7 @@ updateSpeedButton();
 syncRssNavButtons();
 syncSpotifyPodcastNavButtons();
 initMediaSessionHandlers();
+if (typeof initKaraokeControls === "function") initKaraokeControls();
 registerPwaServiceWorker();
 initPwaInstallHelper();
 updateNetworkBanner();
@@ -753,6 +756,7 @@ document.addEventListener("keydown", (e) => {
     closeRenamePlaylistModal();
     closeDeletePlaylistModal();
     closeDetailsModal();
+    if (typeof closeKaraokeModal === "function") closeKaraokeModal(false);
     closeDevicesModal();
     if (typeof closeTakeoverModal === "function") closeTakeoverModal(false, "cancel");
     if (typeof closeFamilyModal === "function") closeFamilyModal(false);

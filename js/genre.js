@@ -235,6 +235,9 @@ async function syncSessionTasteFromTrack(track, opts = {}) {
       : decade;
   }
   sessionTasteProfile.label = buildTasteLabel(sessionTasteProfile);
+  if (typeof recordDeviceTasteSignal === "function") {
+    recordDeviceTasteSignal(sessionTasteProfile);
+  }
 
   return { shifted: false, profile: sessionTasteProfile };
 }
@@ -292,6 +295,9 @@ async function syncSessionTasteFromPlaylist(tracks) {
   };
 
   resetSessionTasteProfile(playlistProfile);
+  if (typeof recordDeviceTasteSignal === "function") {
+    recordDeviceTasteSignal(sessionTasteProfile);
+  }
   return sessionTasteProfile;
 }
 

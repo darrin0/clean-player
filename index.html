@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=43" />
+  <link rel="stylesheet" href="./styles.css?v=44" />
   <link rel="stylesheet" href="./bug-report.css" />
   <link rel="stylesheet" href="./parent-allowlist.css" />
   <link rel="stylesheet" href="./link-gate.css" />
@@ -94,10 +94,11 @@
       </div>
     </div>
 
-    <!-- Main authenticated workspace: tabbed views for Playlists, Search, Podcasts, Radio, and Recent -->
+    <!-- Main authenticated workspace: tabbed views for Browse, Playlists, Search, Podcasts, Radio, and Recent -->
     <main id="app" style="display:none;">
       <div class="nav-tabs" role="tablist" aria-label="Library sections">
-        <button id="tab-playlists-btn" role="tab" aria-selected="true" class="active-toggle">Playlists</button>
+        <button id="tab-browse-btn" role="tab" aria-selected="true" class="active-toggle">Browse</button>
+        <button id="tab-playlists-btn" role="tab" aria-selected="false" class="secondary">Playlists</button>
         <button id="tab-search-btn" role="tab" aria-selected="false" class="secondary">Search</button>
         <button id="tab-podcasts-btn" role="tab" aria-selected="false" class="secondary">Podcasts</button>
         <button id="tab-radio-btn" role="tab" aria-selected="false" class="secondary">Radio</button>
@@ -119,7 +120,18 @@
         </div>
       </div>
 
-      <div id="playlists-view">
+      <div id="browse-view">
+        <div id="browse-home"></div>
+        <div id="browse-category-detail" style="display:none;">
+          <div class="section-header-bar">
+            <h2 id="browse-cat-heading">Category</h2>
+            <button id="browse-back-btn" class="secondary" type="button">← All Categories</button>
+          </div>
+          <div id="browse-cat-results"></div>
+        </div>
+      </div>
+
+      <div id="playlists-view" style="display:none;">
         <div id="view-header" class="section-header-bar">
           <h2 id="section-title">Your Playlists</h2>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -544,15 +556,16 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v47"></script>
-  <script src="./js/state.js?v=43"></script>
-  <script src="./js/auth.js?v=43"></script>
-  <script src="./js/lyrics.js?v=43"></script>
-  <script src="./js/karaoke.js?v=43"></script>
-  <script src="./js/autoscan.js?v=43"></script>
-  <script src="./js/genre.js?v=43"></script>
-  <script src="./js/rss.js?v=43"></script>
-  <script src="./js/spotify.js?v=43"></script>
-  <script src="./js/app.js?v=43"></script>
+  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v48"></script>
+  <script src="./js/state.js?v=44"></script>
+  <script src="./js/auth.js?v=44"></script>
+  <script src="./js/lyrics.js?v=44"></script>
+  <script src="./js/karaoke.js?v=44"></script>
+  <script src="./js/autoscan.js?v=44"></script>
+  <script src="./js/genre.js?v=44"></script>
+  <script src="./js/rss.js?v=44"></script>
+  <script src="./js/spotify.js?v=44"></script>
+  <script src="./js/browse.js?v=44"></script>
+  <script src="./js/app.js?v=44"></script>
 </body>
 </html>

@@ -2653,6 +2653,18 @@ async function playPlaylistCollection(playlistUri, tracks, startIndex, useShuffl
       }),
     });
 
+    if (currentPlaylistId && currentPlaylistName && typeof recordRecentPlaySet === "function") {
+      recordRecentPlaySet({
+        id: "playlist:" + currentPlaylistId,
+        kind: "playlist",
+        title: currentPlaylistName,
+        subtitle: `Playlist • ${orderedTracks.length} track${orderedTracks.length === 1 ? "" : "s"}`,
+        playlistId: currentPlaylistId,
+        playlistUri: playlistUri || currentPlaylistUri || "",
+        playlistName: currentPlaylistName,
+      });
+    }
+
     // Build dominant genre profile for this playlist (resets session taste if user switched genres), then top up if near end
     syncSessionTasteFromPlaylist(orderedTracks).then(() => {
       renderNextThreeSongs(null);
@@ -2680,6 +2692,16 @@ async function playSearchedSongAsStation(track) {
   const started = await playTrackList([track], 0, { sourceType: "search", skipAutoStock: true });
   if (started === false) return;
   curatedStationTracks = [track];
+  if (typeof recordRecentPlaySet === "function") {
+    recordRecentPlaySet({
+      id: "search-song:" + track.uri,
+      kind: "search",
+      title: track.name || "Selected Song",
+      subtitle: primaryArtist ? `${primaryArtist} • From Search` : "From Search",
+      track,
+      query: primaryArtist || query,
+    });
+  }
 
   // Resolve genre & auto-reset session taste if the user switched to a different genre
   const { shifted, profile } = await syncSessionTasteFromTrack(track);
@@ -2992,7 +3014,19 @@ function renderSearchResultsList() {
 
   const playAllBtn = document.createElement("button");
   playAllBtn.textContent = `Play All (${tracks.length})`;
-  playAllBtn.onclick = () => playTrackList(tracks, 0, { sourceType: "search" });
+  playAllBtn.onclick = () => {
+    if (typeof recordRecentPlaySet === "function" && analysis && analysis.trimmed) {
+      recordRecentPlaySet({
+        id: "search-query:" + analysis.trimmed.toLowerCase(),
+        kind: "search",
+        title: analysis.trimmed,
+        subtitle: `Search Mix • ${tracks.length} songs`,
+        query: analysis.trimmed,
+        stationTitle: `${analysis.trimmed} Mix`,
+      });
+    }
+    playTrackList(tracks, 0, { sourceType: "search" });
+  };
   headerBar.appendChild(playAllBtn);
   resultsEl.appendChild(headerBar);
 

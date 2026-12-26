@@ -93,6 +93,7 @@ function pushViewHistoryState(viewState) {
       cur.tab === viewState.tab &&
       (cur.level || "root") === (viewState.level || "root") &&
       (cur.playlistId || null) === (viewState.playlistId || null) &&
+      (cur.categoryId || null) === (viewState.categoryId || null) &&
       (cur.rssSubMode || null) === (viewState.rssSubMode || null) &&
       (cur.rssFeedUrl || null) === (viewState.rssFeedUrl || null) &&
       (cur.spotifyShowId || null) === (viewState.spotifyShowId || null)
@@ -105,8 +106,22 @@ function pushViewHistoryState(viewState) {
 
 async function applyHistoryViewState(st) {
   if (!st || !st.cleanPlay) return;
-  const targetTab = st.tab || "playlists";
+  const targetTab = st.tab || "browse";
   const targetLevel = st.level || "root";
+
+  if (targetTab === "browse") {
+    setActiveTab("browse", { skipLoad: true, skipFocus: true, skipHistory: true });
+    if (targetLevel === "category" && st.categoryId && typeof openBrowseCategory === "function") {
+      const cat = (typeof BROWSE_CATEGORY_CATALOG !== "undefined" && BROWSE_CATEGORY_CATALOG.find((c) => c.id === st.categoryId))
+        || window.__browseActiveCategory;
+      if (cat) {
+        await openBrowseCategory(cat, false, true);
+        return;
+      }
+    }
+    if (typeof renderBrowseView === "function") renderBrowseView();
+    return;
+  }
 
   if (targetTab === "playlists") {
     setActiveTab("playlists", { skipLoad: true, skipFocus: true, skipHistory: true });
@@ -175,7 +190,9 @@ window.addEventListener("popstate", async (event) => {
     }
 
     // Fallback when popping to an untagged entry while still inside a sub-page
-    if (activeTabName === "playlists" && currentPlaylistId) {
+    if (activeTabName === "browse" && window.__browseActiveCategory) {
+      if (typeof closeBrowseCategory === "function") closeBrowseCategory();
+    } else if (activeTabName === "playlists" && currentPlaylistId) {
       await loadPlaylists(false);
     } else if (activeTabName === "podcasts" && rssSubMode === "rss" && rssViewLevel === "episodes") {
       loadSavedRssFeedsView();
@@ -185,8 +202,8 @@ window.addEventListener("popstate", async (event) => {
       document.getElementById("podcast-section-title").textContent = "Podcast Shows";
       syncSpotifyPodcastNavButtons();
       renderPodcastShows(currentPodcastShows, document.getElementById("podcast-results"));
-    } else if (activeTabName !== "playlists") {
-      setActiveTab("playlists", { skipFocus: true, skipHistory: true });
+    } else if (activeTabName !== "browse") {
+      setActiveTab("browse", { skipFocus: true, skipHistory: true });
     }
   } finally {
     isHandlingPopstate = false;
@@ -370,37 +387,44 @@ function setActiveTab(tabName, opts = {}) {
   if (!opts.skipHistory && !opts.skipSave) {
     pushViewHistoryState({ tab: tabName, level: "root", rssSubMode: tabName === "podcasts" ? rssSubMode : null });
   }
+  const browseTab = document.getElementById("tab-browse-btn");
   const playlistsTab = document.getElementById("tab-playlists-btn");
   const searchTab = document.getElementById("tab-search-btn");
   const podcastsTab = document.getElementById("tab-podcasts-btn");
   const radioTab = document.getElementById("tab-radio-btn");
   const recentTab = document.getElementById("tab-recent-btn");
 
+  const browseView = document.getElementById("browse-view");
   const playlistsView = document.getElementById("playlists-view");
   const searchView = document.getElementById("search-view");
   const podcastsView = document.getElementById("podcasts-view");
   const radioView = document.getElementById("radio-view");
   const recentView = document.getElementById("recent-view");
 
+  if (browseTab) browseTab.className = tabName === "browse" ? "active-toggle" : "secondary";
   playlistsTab.className = tabName === "playlists" ? "active-toggle" : "secondary";
   searchTab.className = tabName === "search" ? "active-toggle" : "secondary";
   podcastsTab.className = tabName === "podcasts" ? "active-toggle" : "secondary";
   radioTab.className = tabName === "radio" ? "active-toggle" : "secondary";
   recentTab.className = tabName === "recent" ? "active-toggle" : "secondary";
 
+  if (browseTab) browseTab.setAttribute("aria-selected", String(tabName === "browse"));
   playlistsTab.setAttribute("aria-selected", String(tabName === "playlists"));
   searchTab.setAttribute("aria-selected", String(tabName === "search"));
   podcastsTab.setAttribute("aria-selected", String(tabName === "podcasts"));
   radioTab.setAttribute("aria-selected", String(tabName === "radio"));
   recentTab.setAttribute("aria-selected", String(tabName === "recent"));
 
+  if (browseView) browseView.style.display = tabName === "browse" ? "block" : "none";
   playlistsView.style.display = tabName === "playlists" ? "block" : "none";
   searchView.style.display = tabName === "search" ? "block" : "none";
   podcastsView.style.display = tabName === "podcasts" ? "block" : "none";
   radioView.style.display = tabName === "radio" ? "block" : "none";
   recentView.style.display = tabName === "recent" ? "block" : "none";
 
-  if (tabName === "playlists" && !opts.skipLoad) {
+  if (tabName === "browse" && !opts.skipLoad) {
+    if (typeof renderBrowseView === "function") renderBrowseView();
+  } else if (tabName === "playlists" && !opts.skipLoad) {
     if (!currentPlaylistId && document.getElementById("list-container").children.length === 0) {
       loadPlaylists(Boolean(opts.skipSave));
     }
@@ -415,31 +439,41 @@ function setActiveTab(tabName, opts = {}) {
   }
 }
 
-// Restore the exact tab and sub-page the user was viewing before refreshing
+// Default to Browse on fresh app open; preserve exact tab/sub-page on in-session page reload
 async function restoreSavedNavigationView() {
-  // Always anchor a root "playlists" entry so mobile Back returns to Playlists instead of exiting the app
+  // Always anchor a root "browse" entry so mobile Back returns to Browse before exiting
   try {
-    history.replaceState({ cleanPlay: true, kind: "root", tab: "playlists", level: "root" }, "");
+    history.replaceState({ cleanPlay: true, kind: "root", tab: "browse", level: "root" }, "");
+  } catch (e) {}
+
+  let isSameTabReload = false;
+  try {
+    isSameTabReload = sessionStorage.getItem("clean_player_session_active_v1") === "1";
+    sessionStorage.setItem("clean_player_session_active_v1", "1");
   } catch (e) {}
 
   const nav = loadNavState();
-  const savedTab = ["playlists", "search", "podcasts", "radio", "recent"].includes(nav.tab)
-    ? nav.tab
-    : "playlists";
+  const validTabs = ["browse", "playlists", "search", "podcasts", "radio", "recent"];
+  const savedTab = isSameTabReload && validTabs.includes(nav.tab) ? nav.tab : "browse";
+
+  // Silently prime playlists/user profile in background for Add-to-Playlist modal & Browse replay
+  fetchUserPlaylists().catch(() => {});
+
+  if (savedTab === "browse") {
+    setActiveTab("browse", { skipSave: true, skipFocus: true, skipHistory: true });
+    return;
+  }
 
   if (savedTab === "playlists") {
     setActiveTab("playlists", { skipSave: true, skipLoad: true, skipFocus: true, skipHistory: true });
+    pushViewHistoryState({ tab: "playlists", level: "root" });
     if (nav.playlistId && nav.playlistName) {
       await loadPlaylistTracks(nav.playlistId, nav.playlistName, nav.playlistUri || null);
-      fetchUserPlaylists().catch(() => {});
     } else {
       await loadPlaylists(true);
     }
     return;
   }
-
-  // Silently prime playlists/user profile in background for Add-to-Playlist modal
-  fetchUserPlaylists().catch(() => {});
 
   if (savedTab === "search") {
     setActiveTab("search", { skipSave: true, skipFocus: true, skipHistory: true });
@@ -557,11 +591,19 @@ document.getElementById("close-devices-btn").onclick = () => closeDevicesModal()
 document.getElementById("devices-modal").onclick = (e) => {
   if (e.target.id === "devices-modal") closeDevicesModal();
 };
+document.getElementById("tab-browse-btn").onclick = () => setActiveTab("browse");
 document.getElementById("tab-playlists-btn").onclick = () => setActiveTab("playlists");
 document.getElementById("tab-search-btn").onclick = () => setActiveTab("search");
 document.getElementById("tab-podcasts-btn").onclick = () => setActiveTab("podcasts");
 document.getElementById("tab-radio-btn").onclick = () => setActiveTab("radio");
 document.getElementById("tab-recent-btn").onclick = () => setActiveTab("recent");
+document.getElementById("browse-back-btn").onclick = () => {
+  if (history.state && history.state.cleanPlay && history.state.tab === "browse" && history.state.level === "category") {
+    history.back();
+  } else if (typeof closeBrowseCategory === "function") {
+    closeBrowseCategory();
+  }
+};
 document.getElementById("clear-recent-btn").onclick = clearRecentTracks;
 document.getElementById("new-playlist-btn").onclick = openCreatePlaylistModal;
 document.getElementById("back-btn").onclick = () => {
@@ -699,6 +741,16 @@ document.querySelectorAll(".chip-btn").forEach((btn) => {
 });
 document.getElementById("play-station-btn").onclick = () => {
   if (curatedStationTracks.length) {
+    if (typeof recordRecentPlaySet === "function" && curatedStationQuery) {
+      recordRecentPlaySet({
+        id: "radio:" + curatedStationQuery.toLowerCase(),
+        kind: "radio",
+        title: curatedStationTitle || `${curatedStationQuery} Radio`,
+        subtitle: `Radio Station • ${curatedStationTracks.length} songs`,
+        query: curatedStationQuery,
+        stationTitle: curatedStationTitle || `${curatedStationQuery} Radio`,
+      });
+    }
     playTrackList(curatedStationTracks, 0, { preserveStation: true });
   }
 };

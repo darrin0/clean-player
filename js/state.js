@@ -35,6 +35,9 @@ const USER_VOLUME_STORAGE_KEY = "clean_player_user_volume_v1";
 const NAV_STATE_STORAGE_KEY = "clean_player_nav_state_v1";
 const WORD_MUTES_STORAGE_KEY = "clean_player_word_mutes_v1";
 const DEVICE_NAME_STORAGE_KEY = "clean_player_device_name_v1";
+const RECENT_PLAYSETS_STORAGE_KEY = "clean_player_recent_playsets_v1";
+const DEVICE_TASTE_STORAGE_KEY = "clean_player_device_taste_v1";
+const MAX_RECENT_PLAYSETS = 16;
 
 const MAX_RECENT_TRACKS = 15;
 const LYRIC_LOOKAHEAD_MS = 140; // Tight hardware lead time for 40ms interpolated precision clock
@@ -106,9 +109,11 @@ let lastContinuationRecoveryMs = 0;
 let sessionPlayedUris = new Set();
 let spotifyEnqueuedIndex = 0; // Exclusive index in activeQueueTracks already sent to Spotify's live queue
 let playingQueueSourceType = "none"; // "playlist" | "station" | "search" | "recent" | "podcast" | "rss" | "none"
-let activeTabName = "playlists";
+let activeTabName = "browse";
 let currentPlaylistId = null;
 let currentPlaylistName = "";
+let recentPlaySets = loadRecentPlaySetsFromStorage();
+let deviceTasteHistory = loadDeviceTasteFromStorage();
 let wasLocallyPlayingOnThisDevice = false;
 let lastOtherDeviceState = null;
 let dismissedOtherDeviceId = null;
@@ -325,6 +330,116 @@ function loadRecentTracksFromStorage() {
 function saveRecentTracksToStorage() {
   try {
     localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentlyPlayedTracks.slice(0, MAX_RECENT_TRACKS)));
+  } catch (e) {}
+}
+
+function loadRecentPlaySetsFromStorage() {
+  try {
+    const raw = localStorage.getItem(RECENT_PLAYSETS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((p) => p && p.id && p.title) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveRecentPlaySetsToStorage() {
+  try {
+    localStorage.setItem(RECENT_PLAYSETS_STORAGE_KEY, JSON.stringify(recentPlaySets.slice(0, MAX_RECENT_PLAYSETS)));
+  } catch (e) {}
+}
+
+function recordRecentPlaySet(entry) {
+  if (!entry || !entry.id || !entry.title) return;
+  const cleanTitle = String(entry.title).trim();
+  if (!cleanTitle || containsBlockedWord(cleanTitle)) return;
+
+  const normalized = {
+    id: String(entry.id),
+    kind: entry.kind || "radio", // "playlist" | "radio" | "search" | "browse"
+    title: cleanTitle.slice(0, 64),
+    subtitle: String(entry.subtitle || "").trim().slice(0, 64),
+    playlistId: entry.playlistId || "",
+    playlistUri: entry.playlistUri || "",
+    playlistName: entry.playlistName || "",
+    query: entry.query || "",
+    stationTitle: entry.stationTitle || "",
+    categoryId: entry.categoryId || "",
+    track: entry.track
+      ? {
+          uri: entry.track.uri,
+          id: entry.track.id || "",
+          name: entry.track.name || "",
+          artists: (entry.track.artists || []).map((a) => ({ name: a.name, id: a.id || "" })),
+          album: entry.track.album
+            ? { name: entry.track.album.name || "", release_date: entry.track.album.release_date || "" }
+            : undefined,
+          duration_ms: entry.track.duration_ms || 0,
+          explicit: false,
+        }
+      : null,
+    playedAt: Date.now(),
+  };
+
+  recentPlaySets = [
+    normalized,
+    ...recentPlaySets.filter((p) => p && p.id !== normalized.id),
+  ].slice(0, MAX_RECENT_PLAYSETS);
+
+  saveRecentPlaySetsToStorage();
+  if (typeof renderBrowseView === "function" && activeTabName === "browse" && !window.__browseActiveCategory) {
+    renderBrowseView();
+  }
+}
+
+function loadDeviceTasteFromStorage() {
+  try {
+    const raw = localStorage.getItem(DEVICE_TASTE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object") {
+      return {
+        genres: parsed.genres && typeof parsed.genres === "object" ? parsed.genres : {},
+        decades: parsed.decades && typeof parsed.decades === "object" ? parsed.decades : {},
+        artists: parsed.artists && typeof parsed.artists === "object" ? parsed.artists : {},
+      };
+    }
+  } catch (e) {}
+  return { genres: {}, decades: {}, artists: {} };
+}
+
+function recordDeviceTasteSignal(profile) {
+  if (!profile) return;
+  if (!deviceTasteHistory || typeof deviceTasteHistory !== "object") {
+    deviceTasteHistory = { genres: {}, decades: {}, artists: {} };
+  }
+  const bump = (map, key, amount = 1) => {
+    const k = String(key || "").trim();
+    if (!k) return;
+    map[k] = (Number(map[k]) || 0) + amount;
+  };
+  if (profile.primaryGenre) bump(deviceTasteHistory.genres, profile.primaryGenre, 2);
+  (profile.genres || []).slice(0, 3).forEach((g) => {
+    const bucket = typeof classifyPrimaryGenre === "function" ? classifyPrimaryGenre([g]) : g;
+    if (bucket && bucket !== profile.primaryGenre) bump(deviceTasteHistory.genres, bucket, 1);
+  });
+  if (profile.decade && Number.isFinite(profile.decade)) {
+    bump(deviceTasteHistory.decades, String(profile.decade), 2);
+  }
+  (profile.artists || []).slice(0, 3).forEach((a) => {
+    if (a && !containsBlockedWord(a)) bump(deviceTasteHistory.artists, a, 1);
+  });
+
+  // Trim maps so localStorage stays tiny
+  const trimMap = (obj, maxEntries) => {
+    const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, maxEntries);
+    return Object.fromEntries(entries);
+  };
+  deviceTasteHistory.genres = trimMap(deviceTasteHistory.genres, 20);
+  deviceTasteHistory.decades = trimMap(deviceTasteHistory.decades, 12);
+  deviceTasteHistory.artists = trimMap(deviceTasteHistory.artists, 24);
+
+  try {
+    localStorage.setItem(DEVICE_TASTE_STORAGE_KEY, JSON.stringify(deviceTasteHistory));
   } catch (e) {}
 }
 

@@ -1041,11 +1041,25 @@ initStudioFamilyLink();
         } else if (window.__sdkLoadFailed) {
           setStatus("Step 1/3 failed: sdk.scdn.co blocked or unreachable");
           showError("Failed to load sdk.scdn.co. Verify sdk.scdn.co and scdn.co in Family Link and NextDNS.");
+          if (window.CleanStudioAllowlist) {
+            window.CleanStudioAllowlist.reportBlocked(
+              "sdk.scdn.co",
+              "Clean Music could not load Spotify's audio player from sdk.scdn.co. Approve sdk.scdn.co and scdn.co in Family Link or your parental filter.",
+              { showSpotifyLoginTip: true }
+            );
+          }
         } else if (!window.__sdkScriptLoaded) {
           setStatus("Step 1/3 still loading sdk.scdn.co...");
         } else {
           setStatus("Step 2/3 stalled: SDK loaded, waiting for 'ready' event");
           showError("SDK script loaded, but Spotify device did not report 'ready'. Tap Retry Audio or check NextDNS logs for blocked *.spotify.com / *.scdn.co requests.");
+          if (window.CleanStudioAllowlist) {
+            window.CleanStudioAllowlist.reportBlocked(
+              "spotify.com",
+              "Spotify's player script loaded, but could not finish connecting. Make sure spotify.com, scdn.co, and api.spotify.com are approved.",
+              { showSpotifyLoginTip: true }
+            );
+          }
         }
       }
     }, 7000);

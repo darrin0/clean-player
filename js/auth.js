@@ -96,6 +96,13 @@ async function exchangeCodeForToken(code) {
     }
   } catch (err) {
     showError("Network error reaching accounts.spotify.com: " + err.message, true);
+    if (window.CleanStudioAllowlist && navigator.onLine) {
+      window.CleanStudioAllowlist.reportBlocked(
+        "accounts.spotify.com",
+        "Could not complete Spotify sign-in (accounts.spotify.com was blocked or unreachable). Make sure accounts.spotify.com and the CAPTCHA sites are approved, and temporarily unblock google.com during sign-in.",
+        { showSpotifyLoginTip: true }
+      );
+    }
   }
 }
 
@@ -127,6 +134,13 @@ async function refreshAccessToken() {
       showError("Session refresh failed (" + (data.error_description || data.error || response.status) + "). Tap Log Out and sign in again.");
     } catch (err) {
       showError("Network error refreshing token: " + err.message);
+      if (window.CleanStudioAllowlist && navigator.onLine) {
+        window.CleanStudioAllowlist.reportBlocked(
+          "accounts.spotify.com",
+          "Could not refresh your Spotify session (accounts.spotify.com was blocked or unreachable).",
+          { showSpotifyLoginTip: true }
+        );
+      }
     } finally {
       inFlightRefreshPromise = null;
     }

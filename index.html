@@ -10,8 +10,9 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=39" />
+  <link rel="stylesheet" href="./styles.css?v=40" />
   <link rel="stylesheet" href="./bug-report.css" />
+  <link rel="stylesheet" href="./parent-allowlist.css" />
   <title>Clean Music — Clean Studio</title>
   <script>
     window.__cleanInstallPrompt = null;
@@ -51,6 +52,7 @@
             <option value="girly">Rose</option>
           </select>
           <button id="family-link-btn" class="secondary" type="button" title="Clean Studio Family Link">Family</button>
+          <button id="allowlist-help-btn" class="secondary" type="button" data-open-allowlist="1" data-allowlist-spotify="1" title="Parent Setup: Sites to Approve">Sites Help</button>
           <button id="reportBugBtn" class="secondary" type="button" title="Report a Bug or Request a Feature">Feedback</button>
           <button id="logout-btn" class="secondary" style="display:none;">Log Out</button>
         </div>
@@ -82,6 +84,11 @@
       <p>Play your playlists, clean podcasts, and curated stations with zero album art or video.</p>
       <div id="login-error" class="error-box" role="alert" style="display:none; text-align:left;"></div>
       <button id="login-btn">Connect Spotify</button>
+      <div style="margin-top:14px;">
+        <button type="button" class="secondary" data-open-allowlist="1" data-allowlist-spotify="1" style="font-size:0.8rem;">
+          Parent Help: Sites to Approve (Spotify Sign-In &amp; CAPTCHA)
+        </button>
+      </div>
     </div>
 
     <!-- Main authenticated workspace: tabbed views for Playlists, Search, Podcasts, Radio, and Recent -->
@@ -516,6 +523,9 @@
     </div>
   </div>
 
+  <!-- Parent Allowlist & Automatic Block-Help Monitor (loaded before Spotify SDK so sdk.scdn.co blocks are caught immediately) -->
+  <script src="./parent-allowlist.js" data-allowlist-app="music"></script>
+
   <!-- Register the Spotify Web Playback SDK global hook before loading the SDK script -->
   <script>
     window.onSpotifyWebPlaybackSDKReady = async () => {
@@ -531,15 +541,15 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v42"></script>
-  <script src="./js/state.js?v=39"></script>
-  <script src="./js/auth.js?v=39"></script>
-  <script src="./js/lyrics.js?v=39"></script>
-  <script src="./js/karaoke.js?v=39"></script>
-  <script src="./js/autoscan.js?v=39"></script>
-  <script src="./js/genre.js?v=39"></script>
-  <script src="./js/rss.js?v=39"></script>
-  <script src="./js/spotify.js?v=39"></script>
-  <script src="./js/app.js?v=39"></script>
+  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v43"></script>
+  <script src="./js/state.js?v=40"></script>
+  <script src="./js/auth.js?v=40"></script>
+  <script src="./js/lyrics.js?v=40"></script>
+  <script src="./js/karaoke.js?v=40"></script>
+  <script src="./js/autoscan.js?v=40"></script>
+  <script src="./js/genre.js?v=40"></script>
+  <script src="./js/rss.js?v=40"></script>
+  <script src="./js/spotify.js?v=40"></script>
+  <script src="./js/app.js?v=40"></script>
 </body>
 </html>

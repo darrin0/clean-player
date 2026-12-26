@@ -85,7 +85,7 @@ const KARAOKE_CLEAN_RULES = [
   // Motherf***er family
   { rx: /\bmotherf[\*u@]ckers\b/gi, rep: "troublemakers" },
   { rx: /\bmotherf[\*u@]cker\b/gi, rep: "troublemaker" },
-  { rx: /\bmotherf[\*u@]ckin(?:g|')?\b/gi, rep: "wild and crazy" },
+  { rx: /\bmotherf[\*u@]ckin(?:g\b|'|\b)/gi, rep: "wild and crazy" },
   { rx: /\bmotherf[\*u@]cked\b/gi, rep: "messed up" },
   { rx: /\bmotherf[\*u@]cks?\b/gi, rep: "troublemaker" },
 
@@ -94,7 +94,7 @@ const KARAOKE_CLEAN_RULES = [
   { rx: /\bf[\*u@]ckers\b/gi, rep: "jokers" },
   { rx: /\bf[\*u@]cker\b/gi, rep: "joker" },
   { rx: /\bf[\*u@]cking\b/gi, rep: "freaking" },
-  { rx: /\bf[\*u@]ckin'?\b/gi, rep: "freakin'" },
+  { rx: /\bf[\*u@]ckin(?:'|\b)/gi, rep: "freakin'" },
   { rx: /\bf[\*u@]cked\b/gi, rep: "messed" },
   { rx: /\bf[\*u@]cks\b/gi, rep: "messes" },
   { rx: /\bf[\*u@]ck\b/gi, rep: "fudge" },
@@ -118,7 +118,7 @@ const KARAOKE_CLEAN_RULES = [
 
   // B*tch family
   { rx: /\bb[\*i1]tching\b/gi, rep: "whining" },
-  { rx: /\bb[\*i1]tchin'?\b/gi, rep: "whinin'" },
+  { rx: /\bb[\*i1]tchin(?:'|\b)/gi, rep: "whinin'" },
   { rx: /\bb[\*i1]tched\b/gi, rep: "whined" },
   { rx: /\bb[\*i1]tches\b/gi, rep: "haters" },
   { rx: /\bb[\*i1]tchiest\b/gi, rep: "meanest" },
@@ -169,6 +169,8 @@ const KARAOKE_CLEAN_RULES = [
   { rx: /\bwhoring\b/gi, rep: "chasing" },
   { rx: /\bwhored\b/gi, rep: "chased" },
   { rx: /\bwhore\b/gi, rep: "faker" },
+  { rx: /\bhoes\b/gi, rep: "fakers" },
+  { rx: /\bhoe\b/gi, rep: "faker" },
   { rx: /\bdick(?:head|wad)s\b/gi, rep: "knuckleheads" },
   { rx: /\bdick(?:head|wad)\b/gi, rep: "knucklehead" },
   { rx: /\bdicks\b/gi, rep: "chumps" },
@@ -193,7 +195,7 @@ const KARAOKE_CLEAN_RULES = [
   { rx: /\bretard\b/gi, rep: "fool" },
   // Censored asterisk forms occasionally returned by LRCLIB (e.g., f***, s***)
   { rx: /\bf\*{2,3}ing\b/gi, rep: "freaking" },
-  { rx: /\bf\*{2,3}in'?\b/gi, rep: "freakin'" },
+  { rx: /\bf\*{2,3}in(?:'|\b)/gi, rep: "freakin'" },
   { rx: /\bf\*{2,3}ed\b/gi, rep: "messed" },
   { rx: /\bf\*{2,3}\b/gi, rep: "fudge" },
   { rx: /\bs\*{2,3}t?\b/gi, rep: "stuff" },

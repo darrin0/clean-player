@@ -2120,6 +2120,7 @@ body.karaoke-open {
 }
 
 .karaoke-line {
+  display: block !important;
   width: 100%;
   text-align: center;
   background: transparent !important;
@@ -2127,12 +2128,13 @@ body.karaoke-open {
   box-shadow: none !important;
   border-radius: 14px;
   padding: 10px 14px;
-  line-height: 1.38;
+  line-height: 1.45;
   font-weight: 700;
   color: var(--muted);
   transition: transform 180ms ease, opacity 180ms ease, color 180ms ease, background 180ms ease, border-color 180ms ease;
   white-space: normal;
-  word-break: break-word;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .karaoke-stage[data-font-size="sm"] .karaoke-line {
@@ -2186,7 +2188,8 @@ body.karaoke-open {
 }
 
 .karaoke-cleaned-word {
-  display: inline;
+  display: inline-block;
+  white-space: nowrap;
   padding: 0 5px;
   margin: 0 1px;
   border-radius: 6px;

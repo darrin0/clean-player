@@ -10,10 +10,11 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=40" />
+  <link rel="stylesheet" href="./styles.css?v=41" />
   <link rel="stylesheet" href="./bug-report.css" />
   <link rel="stylesheet" href="./parent-allowlist.css" />
   <title>Clean Music — Clean Studio</title>
+  <script src="./studio-sync.js" data-sync-app="music"></script>
   <script>
     window.__cleanInstallPrompt = null;
     window.addEventListener("beforeinstallprompt", function (e) {
@@ -363,7 +364,7 @@
         <button id="close-family-modal-btn" class="secondary">Close</button>
       </div>
       <div id="family-pair-view">
-        <div class="confirm-text">Enter the 6-digit pairing code from Clean Studio → Parent Portal to sync child rules &amp; alerts.</div>
+        <div class="confirm-text">Enter the 6-digit pairing code from Clean Studio → Parent Portal once — automatically links Clean Music, Clean AI &amp; Clean Browser together.</div>
         <form id="family-pair-form">
           <input
             id="family-pair-code-input"
@@ -541,15 +542,15 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v43"></script>
-  <script src="./js/state.js?v=40"></script>
-  <script src="./js/auth.js?v=40"></script>
-  <script src="./js/lyrics.js?v=40"></script>
-  <script src="./js/karaoke.js?v=40"></script>
-  <script src="./js/autoscan.js?v=40"></script>
-  <script src="./js/genre.js?v=40"></script>
-  <script src="./js/rss.js?v=40"></script>
-  <script src="./js/spotify.js?v=40"></script>
-  <script src="./js/app.js?v=40"></script>
+  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v44"></script>
+  <script src="./js/state.js?v=41"></script>
+  <script src="./js/auth.js?v=41"></script>
+  <script src="./js/lyrics.js?v=41"></script>
+  <script src="./js/karaoke.js?v=41"></script>
+  <script src="./js/autoscan.js?v=41"></script>
+  <script src="./js/genre.js?v=41"></script>
+  <script src="./js/rss.js?v=41"></script>
+  <script src="./js/spotify.js?v=41"></script>
+  <script src="./js/app.js?v=41"></script>
 </body>
 </html>

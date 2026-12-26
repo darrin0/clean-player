@@ -916,7 +916,11 @@ async function claimStudioMusicCode(code) {
   });
   const data = await res.json();
   if (!res.ok || !data.paired) throw new Error(data.error || "Could not pair device.");
-  saveStoredStudioDevice({ token: data.deviceToken, childName: data.childName, familyName: data.familyName });
+  const pairPayload = { token: data.deviceToken, childName: data.childName, familyName: data.familyName };
+  saveStoredStudioDevice(pairPayload);
+  if (window.CleanStudioSync && window.CleanStudioSync.propagatePair(pairPayload)) {
+    return;
+  }
   studioFamilyState = {
     paired: true,
     childName: data.childName,
@@ -925,7 +929,7 @@ async function claimStudioMusicCode(code) {
     policy: data.policy || null,
   };
   applyStudioFamilyPolicyUI();
-  setStatus(`Linked to ${data.childName}'s Clean Studio profile`);
+  setStatus(`Linked to ${data.childName}'s Clean Studio profile (all apps)`);
 }
 
 function initStudioFamilyLink() {
@@ -973,10 +977,13 @@ function initStudioFamilyLink() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Incorrect Family PIN.");
         saveStoredStudioDevice(null);
+        if (window.CleanStudioSync && window.CleanStudioSync.propagateUnlink()) {
+          return;
+        }
         studioFamilyState = { paired: false, childName: "", familyName: "", paused: false, policy: null };
         applyStudioFamilyPolicyUI();
         closeFamilyModal(false);
-        setStatus("Device unlinked from Clean Studio");
+        setStatus("Device unlinked across all Clean Studio apps");
       } catch (err) {
         if (errEl) {
           errEl.textContent = err.message;
@@ -984,6 +991,16 @@ function initStudioFamilyLink() {
         }
       }
     };
+  }
+
+  if (window.CleanStudioSync && typeof window.CleanStudioSync.consumeSyncResultFlags === "function") {
+    const syncFlags = window.CleanStudioSync.consumeSyncResultFlags();
+    if (syncFlags.pairedAll) {
+      const dev = getStoredStudioDevice();
+      setStatus(`Paired ${dev?.childName || "this device"} across Clean AI, Clean Music & Clean Browser!`);
+    } else if (syncFlags.unlinkedAll) {
+      setStatus("Device unlinked across all Clean Studio apps");
+    }
   }
 
   // Auto-pair via ?pair=123456 link from Clean Studio Parent Portal

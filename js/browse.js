@@ -335,7 +335,7 @@ function renderBrowseView() {
 
 async function fetchBrowseCategoryWave(cat, stateObj) {
   const analysis = stateObj.analysis;
-  const reqs = buildSearchRequestsForWave(analysis, stateObj.wave);
+  const reqs = buildSearchWaveRequests(analysis, stateObj.wave);
   const batches = await Promise.all(reqs);
   const existingKeys = new Set(stateObj.tracks.map(getTrackDedupKey));
   let added = 0;

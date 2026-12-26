@@ -210,27 +210,41 @@ window.addEventListener("popstate", async (event) => {
   }
 });
 
-function applySkin(skinName) {
-  const allowed = ["dark", "light", "midnight", "linen", "ocean", "retro", "3d", "girly"];
+function applySkin(skinName, customColorOverride) {
+  const allowed = ["dark", "light", "midnight", "linen", "ocean", "retro", "3d", "girly", "custom"];
   const chosen = allowed.includes(skinName) ? skinName : "dark";
-  document.body.setAttribute("data-skin", chosen);
   const selectEl = document.getElementById("skin-select");
   if (selectEl && selectEl.value !== chosen) {
     selectEl.value = chosen;
   }
-  const themeMeta = document.querySelector('meta[name="theme-color"]');
-  const themeColors = {
-    dark: "#111214",
-    light: "#f4f6f8",
-    midnight: "#0a0d16",
-    linen: "#f5efe6",
-    ocean: "#07131c",
-    retro: "#120921",
-    "3d": "#0f131b",
-    girly: "#fff5f8",
-  };
-  if (themeMeta && themeColors[chosen]) {
-    themeMeta.setAttribute("content", themeColors[chosen]);
+  const controlsEl = document.getElementById("custom-skin-controls");
+  const colorInputEl = document.getElementById("custom-skin-color");
+
+  if (chosen === "custom" && window.CleanStudioCustomSkin) {
+    const st = window.CleanStudioCustomSkin.getState();
+    const color = window.CleanStudioCustomSkin.normalizeHex(customColorOverride) || st.color;
+    document.body.setAttribute("data-skin", "dark");
+    window.CleanStudioCustomSkin.apply(color);
+    if (colorInputEl) colorInputEl.value = color;
+    if (controlsEl) controlsEl.style.display = "inline-flex";
+  } else {
+    if (window.CleanStudioCustomSkin) window.CleanStudioCustomSkin.clear();
+    if (controlsEl) controlsEl.style.display = "none";
+    document.body.setAttribute("data-skin", chosen === "custom" ? "dark" : chosen);
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    const themeColors = {
+      dark: "#111214",
+      light: "#f4f6f8",
+      midnight: "#0a0d16",
+      linen: "#f5efe6",
+      ocean: "#07131c",
+      retro: "#120921",
+      "3d": "#0f131b",
+      girly: "#fff5f8",
+    };
+    if (themeMeta && themeColors[chosen]) {
+      themeMeta.setAttribute("content", themeColors[chosen]);
+    }
   }
   try {
     localStorage.setItem(SKIN_STORAGE_KEY, chosen);
@@ -238,6 +252,15 @@ function applySkin(skinName) {
 }
 
 function initSavedSkin() {
+  if (window.CleanStudioCustomSkin) {
+    const customState = window.CleanStudioCustomSkin.getState();
+    const colorInputEl = document.getElementById("custom-skin-color");
+    if (colorInputEl && customState.color) colorInputEl.value = customState.color;
+    if (customState.active) {
+      applySkin("custom", customState.color);
+      return;
+    }
+  }
   let saved = "dark";
   try {
     saved = localStorage.getItem(SKIN_STORAGE_KEY) || "dark";
@@ -561,6 +584,27 @@ updateNetworkBanner();
 document.getElementById("skin-select").onchange = (e) => {
   applySkin(e.target.value);
 };
+
+const customSkinColorEl = document.getElementById("custom-skin-color");
+if (customSkinColorEl) {
+  customSkinColorEl.addEventListener("input", (e) => {
+    applySkin("custom", e.target.value);
+  });
+}
+
+const customSkinSyncBtn = document.getElementById("custom-skin-sync-btn");
+if (customSkinSyncBtn) {
+  customSkinSyncBtn.onclick = () => {
+    if (!window.CleanStudioCustomSkin) return;
+    const st = window.CleanStudioCustomSkin.getState();
+    const color = (customSkinColorEl && customSkinColorEl.value) || st.color;
+    applySkin("custom", color);
+    if (window.CleanStudioSync && window.CleanStudioSync.propagateSkin({ active: true, color })) {
+      return;
+    }
+    if (typeof setStatus === "function") setStatus("Custom skin saved for this device.");
+  };
+}
 
 const seekSlider = document.getElementById("seek-slider");
 seekSlider.addEventListener("input", () => {

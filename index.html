@@ -10,12 +10,13 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=48" />
+  <link rel="stylesheet" href="./styles.css?v=49" />
   <link rel="stylesheet" href="./bug-report.css" />
   <link rel="stylesheet" href="./parent-allowlist.css" />
   <link rel="stylesheet" href="./link-gate.css" />
   <title>Clean Music — Clean Studio</title>
   <script src="./studio-sync.js" data-sync-app="music"></script>
+  <script src="./custom-skin.js"></script>
   <script src="./link-gate.js" data-gate-app="music"></script>
   <script>
     window.__cleanInstallPrompt = null;
@@ -44,7 +45,7 @@
           <span id="devices-btn-label">Cast</span>
         </button>
         <div id="header-overflow-menu" class="header-overflow-menu">
-          <select id="skin-select" class="skin-select" aria-label="Choose theme">
+          <select id="skin-select" class="skin-select" aria-label="Skins">
             <option value="dark">Dark</option>
             <option value="light">Light</option>
             <option value="midnight">Midnight Gold</option>
@@ -53,7 +54,12 @@
             <option value="retro">Synthwave</option>
             <option value="3d">Studio 3D</option>
             <option value="girly">Rose</option>
+            <option value="custom">Custom Color</option>
           </select>
+          <div id="custom-skin-controls" class="custom-skin-controls" style="display:none;">
+            <input id="custom-skin-color" class="custom-skin-color" type="color" value="#1e3a5f" aria-label="Choose custom skin color" title="Pick custom skin color" />
+            <button id="custom-skin-sync-btn" class="secondary" type="button" title="Apply this color across Clean Studio apps">All Apps</button>
+          </div>
           <button id="family-link-btn" class="secondary" type="button" title="Clean Studio Family Link">Family</button>
           <button id="allowlist-help-btn" class="secondary" type="button" data-open-allowlist="1" data-allowlist-spotify="1" title="Parent Setup: Sites to Approve">Sites Help</button>
           <button id="reportBugBtn" class="secondary" type="button" title="Report a Bug or Request a Feature">Feedback</button>
@@ -556,7 +562,7 @@
   ></script>
 
   <!-- Modular application scripts -->
-  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v52"></script>
+  <script src="./bug-report.js" data-bug-app="music" data-bug-version="clean-player-shell-v53"></script>
   <script src="./js/state.js?v=48"></script>
   <script src="./js/auth.js?v=48"></script>
   <script src="./js/lyrics.js?v=48"></script>
@@ -566,6 +572,6 @@
   <script src="./js/rss.js?v=48"></script>
   <script src="./js/spotify.js?v=48"></script>
   <script src="./js/browse.js?v=48"></script>
-  <script src="./js/app.js?v=48"></script>
+  <script src="./js/app.js?v=49"></script>
 </body>
 </html>

@@ -522,6 +522,23 @@ h1 {
   border-color: var(--accent);
 }
 
+.custom-skin-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.custom-skin-color {
+  width: 30px;
+  height: 30px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 header .header-actions button.secondary,
 header .header-actions button.active-toggle {
   padding: 0 9px;

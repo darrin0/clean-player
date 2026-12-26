@@ -1397,22 +1397,25 @@ function renderDetailsMuteCues(track) {
 
   const full = trackLookupByUri.get(track.uri) || track;
   const { record } = getStoredMuteRecordForTrack(full);
+  const onCleanEdit = typeof isOfficialCleanEdit === "function" && isOfficialCleanEdit(full);
   const allCues = dedupeAndSortMuteWindows(
     (record && Array.isArray(record.windows)) ? record.windows : activeMuteWindows
   );
   const cues = typeof getActiveMuteWindowsForCurrentPolicy === "function"
-    ? getActiveMuteWindowsForCurrentPolicy(allCues)
+    ? getActiveMuteWindowsForCurrentPolicy(allCues, onCleanEdit)
     : allCues;
 
   const allSettled = cues.length > 0 && cues.every((c) => typeof isCueSettledForListening === "function"
     ? isCueSettledForListening(c)
     : (typeof isAiLockedSource === "function" && isAiLockedSource(c.source)));
   const hasFallback = cues.some((c) => typeof isCueAiExhausted === "function" && isCueAiExhausted(c));
-  const headerNote = allSettled
-    ? (hasFallback
-        ? "Shared across all users — AI couldn't clearly hear one or more words after 2 tries, so Clean Music is blocking them with your fallback filter."
-        : "AI-verified exact timestamps — shared across all users and reused automatically. Nudging an AI cue locks it as AI + Adjusted.")
-    : "Shared across all users — Listening will automatically detect exact AI timing for any Lyrics Est. or Manual cues (up to 2 tries per cue).";
+  const headerNote = onCleanEdit
+    ? "Official Clean Edition detected on Spotify — label-censored profanity is skipped automatically; mild words & Lord's name in vain remain filtered."
+    : allSettled
+      ? (hasFallback
+          ? "Shared across all users — AI couldn't clearly hear one or more words after 2 tries, so Clean Music is blocking them with your fallback filter."
+          : "AI-verified exact timestamps — shared across all users and reused automatically. Nudging an AI cue locks it as AI + Adjusted.")
+      : "Shared across all users — Listening will automatically detect exact AI timing for any Lyrics Est. or Manual cues (up to 2 tries per cue).";
 
   let listHtml = "";
   if (!cues || cues.length === 0) {
@@ -1427,7 +1430,9 @@ function renderDetailsMuteCues(track) {
         : "mute-cue-source";
       const catBadge = cue.category === "lords_name"
         ? ` <span class="mute-cue-source">Lord's Name</span>`
-        : "";
+        : cue.category === "mild"
+          ? ` <span class="mute-cue-source">Mild</span>`
+          : "";
       return `
         <div class="mute-cue-row" data-cue-id="${escapeHtml(cue.id)}">
           <div class="mute-cue-top">

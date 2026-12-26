@@ -46,17 +46,21 @@ function inferWindowSource(w, hasAiSibling = false) {
   return w?.calibrated ? "manual" : "lrc";
 }
 
-// Mirrors BLOCKED_WORD_PATTERNS in js/state.js so scanned transcripts catch the exact same profanity
-const BLOCKED_WORD_PATTERNS = [
+// Mirrors HARD_PROFANITY_PATTERNS & MILD_PROFANITY_PATTERNS in js/state.js
+const MILD_PROFANITY_PATTERNS = [
+  /\b(?:bad|dumb|jack|smart|kick|half-?)?ass(?:es)?\b/i,
+  /\b(?:god)?damn(?:ed|it|ing)?\b/i,
+  /\bpiss(?:ed|ing|y)?\b/i,
+  /\bhell\b/i,
+];
+
+const HARD_PROFANITY_PATTERNS = [
   /\bmotherf[\*u@]ck(?:er|ers|ing|in|ed|s)?\b/i,
   /\bf[\*u@]ck(?:er|ers|ing|in|ed|s|wit|tard)?\b/i,
   /\bbullsh[\*i1]t(?:ting|ter|ters|ted|s)?\b/i,
   /\bsh[\*i1]t(?:ty|tier|tiest|ting|ted|head|heads|hole|holes|s)?\b/i,
   /\bb[\*i1]tch(?:es|ing|in|ed|y|ier|iest)?\b/i,
   /\bassh[\*o0]le(?:s)?\b/i,
-  /\b(?:bad|dumb|jack|smart|kick|half-?)?ass(?:es)?\b/i,
-  /\b(?:god)?damn(?:ed|it|ing)?\b/i,
-  /\bpiss(?:ed|ing|y)?\b/i,
   /\bdouche(?:bag|bags)?\b/i,
   /\bnigg(?:er|ers|a|as)\b/i,
   /\bbastard(?:s)?\b/i,
@@ -70,7 +74,11 @@ const BLOCKED_WORD_PATTERNS = [
   /\bfagg?ot(?:s|ry)?\b/i,
   /\bfag(?:s)?\b/i,
   /\bretard(?:ed|s)?\b/i,
-  /\bhell\b/i,
+];
+
+const BLOCKED_WORD_PATTERNS = [
+  ...HARD_PROFANITY_PATTERNS,
+  ...MILD_PROFANITY_PATTERNS,
 ];
 
 const LORDS_NAME_ALWAYS_PROFANE_PATTERNS = [
@@ -124,16 +132,18 @@ function isReligiousLine(text) {
 }
 
 function inferWindowCategory(w) {
-  if (w && (w.category === "lords_name" || w.category === "profanity")) return w.category;
+  if (w && (w.category === "lords_name" || w.category === "mild")) return w.category;
   const word = String(w?.word || "").trim();
-  if (!word) return "profanity";
-  if (BLOCKED_WORD_PATTERNS.some((rx) => rx.test(word))) return "profanity";
+  if (!word) return w?.source === "manual" ? "mild" : "profanity";
+  if (HARD_PROFANITY_PATTERNS.some((rx) => rx.test(word))) return "profanity";
+  if (MILD_PROFANITY_PATTERNS.some((rx) => rx.test(word))) return "mild";
   if (
     LORDS_NAME_ALWAYS_PROFANE_PATTERNS.some((rx) => rx.test(word)) ||
     LORDS_NAME_IN_VAIN_PATTERNS.some((rx) => rx.test(word))
   ) {
     return "lords_name";
   }
+  if (w?.source === "manual") return "mild";
   return "profanity";
 }
 
@@ -297,11 +307,20 @@ function normalizeSongKey(rawKey) {
 function findBlockedMatches(text, opts = {}) {
   const str = String(text || "");
   const hits = [];
-  for (const rx of BLOCKED_WORD_PATTERNS) {
+  if (!opts.officialCleanEdit) {
+    for (const rx of HARD_PROFANITY_PATTERNS) {
+      const gRx = new RegExp(rx.source, "gi");
+      let m;
+      while ((m = gRx.exec(str)) !== null) {
+        hits.push({ word: m[0], index: m.index, length: m[0].length, category: "profanity" });
+      }
+    }
+  }
+  for (const rx of MILD_PROFANITY_PATTERNS) {
     const gRx = new RegExp(rx.source, "gi");
     let m;
     while ((m = gRx.exec(str)) !== null) {
-      hits.push({ word: m[0], index: m.index, length: m[0].length, category: "profanity" });
+      hits.push({ word: m[0], index: m.index, length: m[0].length, category: "mild" });
     }
   }
   if (opts.filterLordsNameInVain !== false) {
@@ -322,12 +341,13 @@ function findBlockedMatches(text, opts = {}) {
       }
     }
   }
-  hits.sort((a, b) => a.index - b.index || (a.category === "profanity" ? -1 : 1) || b.length - a.length);
+  const catRank = (c) => (c === "profanity" ? 0 : c === "mild" ? 1 : 2);
+  hits.sort((a, b) => a.index - b.index || catRank(a.category) - catRank(b.category) || b.length - a.length);
   const deduped = [];
   for (const h of hits) {
     const prev = deduped[deduped.length - 1];
     if (prev && h.index < prev.index + prev.length) {
-      if (prev.category !== "profanity" && h.category === "profanity") prev.category = "profanity";
+      if (catRank(h.category) < catRank(prev.category)) prev.category = h.category;
       continue;
     }
     deduped.push(h);
@@ -370,11 +390,11 @@ function sanitizeAndDedupeWindows(rawWindows) {
 
   valid.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
 
-  // Merge overlapping or near-duplicate windows respecting source priority (ai-adjusted > ai > lrc-exact > manual > lrc)
+  // Merge overlapping or near-duplicate windows of the same category respecting source priority
   const deduped = [];
   for (const w of valid) {
     const prev = deduped[deduped.length - 1];
-    if (prev && w.startMs <= prev.endMs + MERGE_OVERLAP_GAP_MS) {
+    if (prev && prev.category === w.category && w.startMs <= prev.endMs + MERGE_OVERLAP_GAP_MS) {
       const prevPrio = SOURCE_PRIORITY[prev.source] || 1;
       const curPrio = SOURCE_PRIORITY[w.source] || 1;
       if (curPrio > prevPrio) {
@@ -388,9 +408,6 @@ function sanitizeAndDedupeWindows(rawWindows) {
       } else if (curPrio === prevPrio) {
         prev.endMs = Math.min(prev.startMs + MAX_SINGLE_WINDOW_MS, Math.max(prev.endMs, w.endMs));
         prev.aiMissCount = Math.max(prev.aiMissCount || 0, w.aiMissCount || 0);
-      }
-      if (prev.category !== "profanity" && w.category === "profanity") {
-        prev.category = "profanity";
       }
       if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
         prev.word = prev.word === "swear"
@@ -469,6 +486,7 @@ function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs, op
   const matchOpts = {
     filterLordsNameInVain: opts.filterLordsNameInVain !== false,
     isReligiousSong: Boolean(opts.isReligiousSong) || isReligiousLine(aiRes?.text || ""),
+    officialCleanEdit: Boolean(opts.officialCleanEdit),
   };
 
   const pushHitWindow = (matchedWord, category, relStartSec, relEndSec, contextLine, maxSpanMs = 1000) => {
@@ -744,6 +762,7 @@ async function handleScanClip(request, env) {
   const promptHint = String(body?.promptHint || "").trim().slice(0, 180);
   const filterLordsNameInVain = body?.filterLordsNameInVain !== false;
   const isReligiousSong = Boolean(body?.isReligiousSong);
+  const officialCleanEdit = Boolean(body?.officialCleanEdit);
 
   const aiInput = {
     audio: audioBase64,
@@ -766,6 +785,7 @@ async function handleScanClip(request, env) {
   const hits = extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs, {
     filterLordsNameInVain,
     isReligiousSong,
+    officialCleanEdit,
   });
 
   console.log(

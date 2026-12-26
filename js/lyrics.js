@@ -8,6 +8,7 @@ let remoteVolumeUnsupported = false;
 let lastLyricBadgeState = { text: "", tone: "" };
 let activeMuteWindows = []; // [{ id, word, startMs, endMs, lineText, calibrated, category }]
 let currentTrackIsReligious = false;
+let currentTrackIsOfficialCleanEdit = false;
 let lyricClockBasePosMs = 0;
 let lyricClockBasePerfMs = 0;
 let lyricClockRunning = false;
@@ -34,11 +35,16 @@ const MAX_AI_SCAN_ATTEMPTS = 2; // Stop retrying after 2 audible AI misses and f
 const WORD_MUTES_FILTER_VERSION = 2; // v2 includes context-aware Lord's name in vain cues
 
 function inferCueCategory(w) {
-  if (w && (w.category === "lords_name" || w.category === "profanity")) return w.category;
+  if (w && w.category === "lords_name") return "lords_name";
+  if (w && w.category === "mild") return "mild";
   const word = String(w?.word || "").trim();
-  if (!word) return "profanity";
-  const isCore = BLOCKED_WORD_PATTERNS.some((rx) => rx.test(word));
-  if (isCore) return "profanity";
+  if (!word) return w?.source === "manual" ? "mild" : "profanity";
+  if (typeof HARD_PROFANITY_PATTERNS !== "undefined" && HARD_PROFANITY_PATTERNS.some((rx) => rx.test(word))) {
+    return "profanity";
+  }
+  if (typeof MILD_PROFANITY_PATTERNS !== "undefined" && MILD_PROFANITY_PATTERNS.some((rx) => rx.test(word))) {
+    return "mild";
+  }
   if (
     (typeof LORDS_NAME_ALWAYS_PROFANE_PATTERNS !== "undefined" &&
       LORDS_NAME_ALWAYS_PROFANE_PATTERNS.some((rx) => rx.test(word))) ||
@@ -47,6 +53,7 @@ function inferCueCategory(w) {
   ) {
     return "lords_name";
   }
+  if (w?.source === "manual") return "mild";
   return "profanity";
 }
 
@@ -54,11 +61,33 @@ function isLordsNameMuteWindow(w) {
   return inferCueCategory(w) === "lords_name";
 }
 
-function getActiveMuteWindowsForCurrentPolicy(windowsList = activeMuteWindows) {
+function isHardProfanityMuteWindow(w) {
+  return inferCueCategory(w) === "profanity";
+}
+
+function isCurrentTrackOfficialCleanEdit() {
+  if (currentTrackIsOfficialCleanEdit) return true;
+  if (currentPlayingTrack) {
+    return isOfficialCleanEdit(trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack);
+  }
+  return false;
+}
+
+function getActiveMuteWindowsForCurrentPolicy(windowsList = activeMuteWindows, cleanEditOverride = null) {
   const list = Array.isArray(windowsList) ? windowsList : [];
   const filterLords = typeof isLordsNameFilterEnabled === "function" ? isLordsNameFilterEnabled() : true;
-  if (filterLords) return list;
-  return list.filter((w) => !isLordsNameMuteWindow(w));
+  const onCleanEdit = typeof cleanEditOverride === "boolean"
+    ? cleanEditOverride
+    : isCurrentTrackOfficialCleanEdit();
+
+  return list.filter((w) => {
+    const cat = inferCueCategory(w);
+    if (cat === "lords_name" && !filterLords) return false;
+    // Option 1: On verified Official Clean Editions, skip label-censored hard profanity
+    // while keeping mild words (ass, damn, hell, piss) & Lord's name in vain active!
+    if (onCleanEdit && cat === "profanity") return false;
+    return true;
+  });
 }
 
 function isAiLockedSource(source) {
@@ -98,6 +127,33 @@ function getCueSourceLabel(source, cue = null) {
     case "manual": return "Manual";
     default: return "Lyrics Est.";
   }
+}
+
+// --- Persistent Clean Edition Cache (recognizes Spotify's untitled Official Clean Editions) ---
+let verifiedCleanEditionCache = loadCleanEditionCache();
+const CLEAN_EDITION_NEG_TTL_MS = 7 * 24 * 60 * 60 * 1000; // Re-check negative results after 7 days
+
+function loadCleanEditionCache() {
+  try {
+    if (typeof CLEAN_EDITIONS_STORAGE_KEY !== "string") return {};
+    const raw = localStorage.getItem(CLEAN_EDITIONS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function persistCleanEditionCache() {
+  try {
+    if (typeof CLEAN_EDITIONS_STORAGE_KEY !== "string") return;
+    const entries = Object.entries(verifiedCleanEditionCache);
+    if (entries.length > 500) {
+      entries.sort((a, b) => (b[1]?.checkedAt || 0) - (a[1]?.checkedAt || 0));
+      verifiedCleanEditionCache = Object.fromEntries(entries.slice(0, 450));
+    }
+    localStorage.setItem(CLEAN_EDITIONS_STORAGE_KEY, JSON.stringify(verifiedCleanEditionCache));
+  } catch (e) {}
 }
 
 // --- Persistent Exact Word-Mute Store (localStorage) ---
@@ -169,7 +225,9 @@ function dedupeAndSortMuteWindows(windows) {
   const merged = [];
   for (const w of valid) {
     const prev = merged[merged.length - 1];
-    if (prev && w.startMs <= prev.endMs + 150) {
+    // Keep distinct filter categories separate so Official Clean Edits can skip hard "profanity"
+    // without ever dropping an adjacent "mild" or "lords_name" cue!
+    if (prev && prev.category === w.category && w.startMs <= prev.endMs + 150) {
       const prevPrio = CUE_SOURCE_PRIORITY[prev.source] || 1;
       const curPrio = CUE_SOURCE_PRIORITY[w.source] || 1;
       if (curPrio > prevPrio) {
@@ -182,9 +240,6 @@ function dedupeAndSortMuteWindows(windows) {
       } else if (curPrio === prevPrio) {
         prev.endMs = Math.min(prev.startMs + 10000, Math.max(prev.endMs, w.endMs));
         prev.aiMissCount = Math.max(prev.aiMissCount || 0, w.aiMissCount || 0);
-      }
-      if (prev.category !== "profanity" && w.category === "profanity") {
-        prev.category = "profanity";
       }
       if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
         prev.word = prev.word === "swear"
@@ -401,15 +456,24 @@ function refreshLyricStatusBadgeForActiveWindows() {
     setLyricStatusBadge("Lyrics: Off");
     return;
   }
-  if (currentPlayingTrack && isOfficialCleanEdit(trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack)) {
-    setLyricStatusBadge("Official Clean Edit", "armed");
-    return;
-  }
+  const onCleanEdit = isCurrentTrackOfficialCleanEdit();
+  const effectiveWindows = getActiveMuteWindowsForCurrentPolicy(activeMuteWindows, onCleanEdit);
   if (typeof isAutoScanBypassingUncalibratedFilter === "function" && isAutoScanBypassingUncalibratedFilter()) {
     setLyricStatusBadge("Listening (Filter Paused)", "warn");
     return;
   }
-  const effectiveWindows = getActiveMuteWindowsForCurrentPolicy(activeMuteWindows);
+  if (onCleanEdit) {
+    if (effectiveWindows.length > 0) {
+      const suffix = isUsingRemoteSpeaker() && remoteVolumeUnsupported ? " (Local Only)" : "";
+      setLyricStatusBadge(
+        `Clean Edit • Filter (${effectiveWindows.length})${suffix}`,
+        isUsingRemoteSpeaker() && remoteVolumeUnsupported ? "warn" : "armed"
+      );
+    } else {
+      setLyricStatusBadge("Official Clean Edit", "armed");
+    }
+    return;
+  }
   if (effectiveWindows.length > 0) {
     const allAi = effectiveWindows.every((w) => isAiLockedSource(w.source));
     const hasCalibrated = effectiveWindows.some((w) => w.source !== "lrc");
@@ -479,14 +543,80 @@ function recordAutoScanCueMiss(track, targetId) {
   return { missCount, exhausted: missCount >= MAX_AI_SCAN_ATTEMPTS };
 }
 
-// --- Official Clean / Radio Edit Resolver (Option 3) ---
+// --- Official Clean / Radio Edit Resolver (Titled + Untitled Spotify Clean Editions) ---
 function isOfficialCleanEdit(track) {
   if (!track) return false;
-  if (track.uri && swappedCleanEditUris.has(track.uri)) return true;
   if (track.explicit === true) return false;
+  if (track.uri && swappedCleanEditUris.has(track.uri)) return true;
+  if (track.uri && verifiedCleanEditionCache[track.uri]?.isCleanEdition === true) return true;
   const title = String(track.name || "");
   const album = String(track.album?.name || "");
   return OFFICIAL_CLEAN_EDIT_REGEX.test(title) || OFFICIAL_CLEAN_EDIT_REGEX.test(album);
+}
+
+// Detect untitled Spotify Official Clean Editions (e.g. Clean UTOPIA "FE!N", Clean "Not Like Us",
+// Clean "goosebumps", Clean "Trap Queen") by checking whether an explicit:true twin exists on Spotify
+async function verifyOfficialCleanEditionOnSpotify(track) {
+  if (!track || !track.uri || track.explicit === true) return false;
+  if (isOfficialCleanEdit(track)) return true;
+
+  const cached = verifiedCleanEditionCache[track.uri];
+  if (cached && cached.isCleanEdition === false && Date.now() - (cached.checkedAt || 0) < CLEAN_EDITION_NEG_TTL_MS) {
+    return false;
+  }
+  if (!navigator.onLine) return false;
+
+  const full = trackLookupByUri.get(track.uri) || track;
+  const baseTitle = cleanTrackTitleForLyrics(full.name || "");
+  const primaryArtist = (full.artists && full.artists[0] && full.artists[0].name) || "";
+  if (!baseTitle || !primaryArtist) return false;
+
+  const normBaseTitle = normalizeComparableText(baseTitle);
+  const normArtist = normalizeComparableText(primaryArtist);
+  const origDurMs = Number(full.duration_ms) || 0;
+  const origWasLive = /\blive\b/i.test(full.name || "");
+
+  const matchesExplicitTwin = (items) => {
+    for (const cand of items || []) {
+      if (!cand || !cand.uri || cand.uri === track.uri) continue;
+      if (cand.explicit !== true) continue;
+      if (AVOID_ALT_VERSION_REGEX.test(cand.name || "") || AVOID_ALT_VERSION_REGEX.test(cand.album?.name || "")) continue;
+      if (!origWasLive && /\blive\b/i.test(cand.name || "")) continue;
+
+      const candArtist = normalizeComparableText(cand.artists?.[0]?.name || "");
+      if (!candArtist || (candArtist !== normArtist && !candArtist.includes(normArtist) && !normArtist.includes(candArtist))) {
+        continue;
+      }
+      const candBase = normalizeComparableText(cleanTrackTitleForLyrics(cand.name || ""));
+      if (candBase !== normBaseTitle) continue;
+
+      if (origDurMs > 0 && cand.duration_ms > 0 && Math.abs(cand.duration_ms - origDurMs) > 25000) {
+        continue;
+      }
+      return true;
+    }
+    return false;
+  };
+
+  try {
+    let foundTwin = false;
+    const primaryQuery = `track:"${baseTitle}" artist:"${primaryArtist}"`;
+    const primaryData = await spotifyFetch(`/search?q=${encodeURIComponent(primaryQuery)}&type=track&limit=15`).catch(() => null);
+    foundTwin = matchesExplicitTwin(primaryData?.tracks?.items);
+
+    // Fallback plain search for titles with stylized punctuation like "FE!N" or "Ridin'"
+    if (!foundTwin && /[^a-z0-9\s]/i.test(baseTitle)) {
+      const fallbackQuery = `"${baseTitle}" "${primaryArtist}"`;
+      const fallbackData = await spotifyFetch(`/search?q=${encodeURIComponent(fallbackQuery)}&type=track&limit=15`).catch(() => null);
+      foundTwin = matchesExplicitTwin(fallbackData?.tracks?.items);
+    }
+
+    verifiedCleanEditionCache[track.uri] = { isCleanEdition: foundTwin, checkedAt: Date.now() };
+    persistCleanEditionCache();
+    return foundTwin;
+  } catch (e) {
+    return false;
+  }
 }
 
 async function findOfficialCleanEditOnSpotify(track) {
@@ -609,6 +739,7 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
   }
 
   currentPlayingTrack = cleanEditTrack;
+  currentTrackIsOfficialCleanEdit = true;
   currentSyncedTrackUri = cleanEditTrack.uri;
   syncedLyricLines = [];
   activeMuteWindows = [];
@@ -628,6 +759,9 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
     if (typeof refreshKaraokeViewForTrack === "function") {
       refreshKaraokeViewForTrack(cleanEditTrack, false);
     }
+    // Still arm mild-word & Lord's-name cues for the Clean Edit (Option 1)
+    currentSyncedTrackUri = null;
+    loadSyncedLyricsForTrack(cleanEditTrack);
     return true;
   } catch (e) {
     return false;
@@ -642,7 +776,10 @@ function lineContainsBlockedWord(text, opts = {}) {
 function findBlockedMatchesInText(text, opts = {}) {
   const str = String(text || "");
   const hits = [];
-  BLOCKED_WORD_PATTERNS.forEach((rx) => {
+  const hardList = typeof HARD_PROFANITY_PATTERNS !== "undefined" ? HARD_PROFANITY_PATTERNS : BLOCKED_WORD_PATTERNS;
+  const mildList = typeof MILD_PROFANITY_PATTERNS !== "undefined" ? MILD_PROFANITY_PATTERNS : [];
+
+  hardList.forEach((rx) => {
     const gRx = new RegExp(rx.source, "gi");
     let m;
     while ((m = gRx.exec(str)) !== null) {
@@ -654,6 +791,18 @@ function findBlockedMatchesInText(text, opts = {}) {
       });
     }
   });
+  mildList.forEach((rx) => {
+    const gRx = new RegExp(rx.source, "gi");
+    let m;
+    while ((m = gRx.exec(str)) !== null) {
+      hits.push({
+        word: m[0],
+        index: m.index,
+        length: m[0].length,
+        category: "mild"
+      });
+    }
+  });
   if (typeof findLordsNameMatchesInText === "function") {
     const lordsHits = findLordsNameMatchesInText(str, {
       ...opts,
@@ -661,14 +810,15 @@ function findBlockedMatchesInText(text, opts = {}) {
     });
     lordsHits.forEach((lh) => hits.push(lh));
   }
-  hits.sort((a, b) => a.index - b.index || (a.category === "profanity" ? -1 : 1) || b.length - a.length);
-  // Deduplicate overlapping regex matches (prefer core profanity if overlapping)
+  const catRank = (c) => (c === "profanity" ? 0 : c === "mild" ? 1 : 2);
+  hits.sort((a, b) => a.index - b.index || catRank(a.category) - catRank(b.category) || b.length - a.length);
+  // Deduplicate overlapping regex matches (prefer higher severity category if overlapping)
   const deduped = [];
   for (const h of hits) {
     const prev = deduped[deduped.length - 1];
     if (prev && h.index < prev.index + prev.length) {
-      if (prev.category !== "profanity" && h.category === "profanity") {
-        prev.category = "profanity";
+      if (catRank(h.category) < catRank(prev.category)) {
+        prev.category = h.category;
       }
       continue;
     }
@@ -819,16 +969,13 @@ function extractWordMuteWindowsFromLrc(lines, track = null) {
     });
   });
 
-  // Merge overlapping windows (e.g., two swear words right next to each other)
+  // Merge overlapping windows of the same category (keep mild/lords_name separate from hard profanity)
   windows.sort((a, b) => a.startMs - b.startMs);
   const merged = [];
   for (const w of windows) {
     const prev = merged[merged.length - 1];
-    if (prev && w.startMs <= prev.endMs + 150) {
+    if (prev && prev.category === w.category && w.startMs <= prev.endMs + 150) {
       prev.endMs = Math.max(prev.endMs, w.endMs);
-      if (prev.category !== "profanity" && w.category === "profanity") {
-        prev.category = "profanity";
-      }
       if (!prev.word.includes(w.word)) prev.word = `${prev.word}, ${w.word}`;
     } else {
       merged.push(w);
@@ -945,6 +1092,7 @@ async function loadSyncedLyricsForTrack(track) {
   syncedLyricLines = [];
   activeMuteWindows = [];
   currentTrackIsReligious = typeof isReligiousTrackMetadata === "function" ? isReligiousTrackMetadata(track) : false;
+  currentTrackIsOfficialCleanEdit = false;
   if (typeof refreshKaraokeViewForTrack === "function") {
     refreshKaraokeViewForTrack(track, false);
   }
@@ -957,6 +1105,7 @@ async function loadSyncedLyricsForTrack(track) {
 
   const full = trackLookupByUri.get(track.uri) || track;
   currentTrackIsReligious = typeof isReligiousTrackMetadata === "function" ? isReligiousTrackMetadata(full) : false;
+  currentTrackIsOfficialCleanEdit = isOfficialCleanEdit(full);
   if (typeof configureAutoScanForTrack === "function") configureAutoScanForTrack(full, "idle");
 
   if (!lyricMuteEnabled) {
@@ -964,9 +1113,8 @@ async function loadSyncedLyricsForTrack(track) {
     return;
   }
 
-  if (isOfficialCleanEdit(full)) {
+  if (currentTrackIsOfficialCleanEdit) {
     setLyricStatusBadge("Official Clean Edit", "armed");
-    return;
   }
 
   // 1. Arm local cached timestamps immediately (zero delay & works offline!)
@@ -1031,7 +1179,17 @@ async function loadSyncedLyricsForTrack(track) {
         pushSharedMuteRecord(songKey, activeRecord);
       }
 
-      // Queue Auto-Scan for EVERY cue not yet verified by AI (both "lrc" estimates and pre-AI "manual" marks!)
+      // If this non-explicit track has hard-profanity cues from explicit LRCLIB lyrics,
+      // check whether Spotify actually has an explicit:true twin (meaning this IS Spotify's Official Clean Edition!)
+      if (!currentTrackIsOfficialCleanEdit && activeMuteWindows.some((w) => isHardProfanityMuteWindow(w))) {
+        const verifiedClean = await verifyOfficialCleanEditionOnSpotify(full);
+        if (currentSyncedTrackUri !== track.uri) return;
+        if (verifiedClean) {
+          currentTrackIsOfficialCleanEdit = true;
+        }
+      }
+
+      // Queue Auto-Scan ONLY for active-policy cues (skipping label-censored hard profanity on Clean Editions!)
       const pendingTargets = buildAutoScanTargetsFromWindows(activeMuteWindows);
       if (pendingTargets.length > 0 && typeof configureAutoScanForTrack === "function") {
         configureAutoScanForTrack(full, "targeted", pendingTargets);
@@ -1040,7 +1198,13 @@ async function loadSyncedLyricsForTrack(track) {
       const effectiveCount = getActiveMuteWindowsForCurrentPolicy(activeMuteWindows).length;
       refreshLyricStatusBadgeForActiveWindows();
       const sourceLabel = sharedRecord ? "shared" : (activeRecord.calibrated ? "exact" : "saved");
-      if (effectiveCount > 0) {
+      if (currentTrackIsOfficialCleanEdit) {
+        setStatus(
+          effectiveCount > 0
+            ? `Official Clean Edit — keeping ${effectiveCount} mild / Lord's-name filter(s) active`
+            : `Playing Spotify Official Clean Edition: "${full.name || "song"}"`
+        );
+      } else if (effectiveCount > 0) {
         setStatus(`Loaded ${effectiveCount} ${sourceLabel} mute timestamp(s) for "${full.name || "song"}"`);
       }
 
@@ -1048,7 +1212,7 @@ async function loadSyncedLyricsForTrack(track) {
         upgradeLegacyRecordWithLordsNameCues(full, track, songKey, activeRecord);
       }
 
-      if (pendingTargets.length > 0) {
+      if (!currentTrackIsOfficialCleanEdit && pendingTargets.length > 0) {
         // Skip Clean Edit auto-swap while Listening is actively capturing uncalibrated/manual timestamps
         if (!(typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled)) {
           findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
@@ -1097,13 +1261,27 @@ async function loadSyncedLyricsForTrack(track) {
         refreshKaraokeViewForTrack(full, true);
       }
       const extractedWindows = extractWordMuteWindowsFromLrc(syncedLyricLines, full);
-      const effectiveExtracted = getActiveMuteWindowsForCurrentPolicy(extractedWindows);
+
+      // Before arming hard-profanity mutes or firing Parent Portal alerts, check if this track
+      // is already Spotify's untitled Official Clean Edition (i.e. has an explicit:true twin on Spotify)
+      if (!currentTrackIsOfficialCleanEdit && extractedWindows.some((w) => isHardProfanityMuteWindow(w))) {
+        const verifiedClean = await verifyOfficialCleanEditionOnSpotify(full);
+        if (currentSyncedTrackUri !== track.uri) return;
+        if (verifiedClean) {
+          currentTrackIsOfficialCleanEdit = true;
+        }
+      }
+
+      const effectiveExtracted = getActiveMuteWindowsForCurrentPolicy(extractedWindows, currentTrackIsOfficialCleanEdit);
 
       if (!lyricMuteEnabled) {
         setLyricStatusBadge("Lyrics: Off");
       } else if (extractedWindows.length > 0) {
         activeMuteWindows = extractedWindows;
-        maybeReportQuestionableMuteCount(full, effectiveExtracted);
+        // Only count active cues and suppress false explicit-lyric alerts on verified Official Clean Editions
+        if (!currentTrackIsOfficialCleanEdit) {
+          maybeReportQuestionableMuteCount(full, effectiveExtracted);
+        }
         // Persist the computed word-level timestamps so future plays load them immediately
         const allAiLocked = effectiveExtracted.length > 0 && effectiveExtracted.every((w) => isAiLockedSource(w.source));
         saveWordMuteRecordForTrack(full, extractedWindows, false, { filterVersion: WORD_MUTES_FILTER_VERSION });
@@ -1112,7 +1290,13 @@ async function loadSyncedLyricsForTrack(track) {
           configureAutoScanForTrack(full, "targeted", scanTargets);
         }
         refreshLyricStatusBadgeForActiveWindows();
-        if (effectiveExtracted.length === 0) {
+        if (currentTrackIsOfficialCleanEdit) {
+          setStatus(
+            effectiveExtracted.length > 0
+              ? `Official Clean Edit — keeping ${effectiveExtracted.length} mild / Lord's-name filter(s) active`
+              : `Playing Spotify Official Clean Edition: "${full.name || "song"}"`
+          );
+        } else if (effectiveExtracted.length === 0) {
           setLyricStatusBadge("Lyrics: Clean", "armed");
         } else if (typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled && !allAiLocked) {
           setStatus(`Listening for exact swear timestamps on "${full.name || "song"}" (uncalibrated filter paused)`);
@@ -1125,7 +1309,7 @@ async function loadSyncedLyricsForTrack(track) {
           });
         }
       } else {
-        setLyricStatusBadge("Lyrics: Clean", "armed");
+        refreshLyricStatusBadgeForActiveWindows();
       }
     } else if (activeRecord && Array.isArray(activeRecord.windows) && activeRecord.windows.length > 0) {
       activeMuteWindows = activeRecord.windows.slice();
@@ -1354,6 +1538,7 @@ async function evaluateSyncedLyricAutoMute(posMs) {
 
 function maybeReportQuestionableMuteCount(track, windows) {
   if (typeof studioFamilyState === "undefined" || !studioFamilyState.paired || !track || !track.uri) return;
+  if (isCurrentTrackOfficialCleanEdit() || isOfficialCleanEdit(track)) return;
   const thresh = Number(studioFamilyState.policy?.music?.flagMuteThreshold || 5);
   const count = Array.isArray(windows) ? windows.length : 0;
   if (count < thresh || reportedQuestionableTrackUris.has(track.uri)) return;

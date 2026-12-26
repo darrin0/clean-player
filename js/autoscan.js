@@ -70,18 +70,14 @@ function isAutoScanBypassingUncalibratedFilter() {
   if (!autoScanEnabled || !autoScanCaptureActive) return false;
   if (!currentPlayingTrack || !currentPlayingTrack.uri) return false;
   if (isEpisodeUri(currentPlayingTrack.uri) || isRssEpisodeUri(currentPlayingTrack.uri)) return false;
-  if (typeof isOfficialCleanEdit === "function" && isOfficialCleanEdit(trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack)) {
-    return false;
-  }
   return !isCurrentTrackCalibratedExact();
 }
 
-// If Listening is turned on mid-song, ensure all non-AI cues ("lrc" + "manual") on the active song are queued
+// If Listening is turned on mid-song, ensure all active non-AI cues ("lrc" + "manual") on the active song are queued
 function rearmAutoScanForCurrentTrack() {
   if (!currentPlayingTrack || !currentPlayingTrack.uri) return;
   if (isEpisodeUri(currentPlayingTrack.uri) || isRssEpisodeUri(currentPlayingTrack.uri)) return;
   const full = trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack;
-  if (typeof isOfficialCleanEdit === "function" && isOfficialCleanEdit(full)) return;
   if (autoScanPlanMode === "full" && autoScanTrackUri === full.uri) return;
 
   const targets = typeof buildAutoScanTargetsFromWindows === "function"
@@ -485,6 +481,7 @@ async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode, tar
         promptHint: promptHint || "",
         filterLordsNameInVain: typeof isLordsNameFilterEnabled === "function" ? isLordsNameFilterEnabled() : true,
         isReligiousSong: Boolean(typeof currentTrackIsReligious !== "undefined" && currentTrackIsReligious),
+        officialCleanEdit: Boolean(typeof isCurrentTrackOfficialCleanEdit === "function" && isCurrentTrackOfficialCleanEdit()),
       }),
     });
 

@@ -35,6 +35,7 @@ const PODCAST_SPEED_STORAGE_KEY = "clean_player_podcast_speed_v1";
 const USER_VOLUME_STORAGE_KEY = "clean_player_user_volume_v1";
 const NAV_STATE_STORAGE_KEY = "clean_player_nav_state_v1";
 const WORD_MUTES_STORAGE_KEY = "clean_player_word_mutes_v1";
+const CLEAN_EDITIONS_STORAGE_KEY = "clean_player_clean_editions_v1";
 const DEVICE_NAME_STORAGE_KEY = "clean_player_device_name_v1";
 const RECENT_PLAYSETS_STORAGE_KEY = "clean_player_recent_playsets_v1";
 const DEVICE_TASTE_STORAGE_KEY = "clean_player_device_taste_v1";
@@ -46,17 +47,22 @@ const LYRIC_TAIL_PAD_MS = 80;
 const WORD_MUTE_DEFAULT_HALF_MS = 450; // ~0.9s default window centered on estimated word timestamp
 const PODCAST_SPEED_STEPS = [1.0, 1.25, 1.5, 1.75, 2.0];
 
-// Stem- and inflection-aware patterns catch common derivatives & mild symbol obfuscation without false positives on benign words
-const BLOCKED_WORD_PATTERNS = [
+// Mild words that record labels occasionally leave uncensored even on Official Clean / Radio Edits
+const MILD_PROFANITY_PATTERNS = [
+  /\b(?:bad|dumb|jack|smart|kick|half-?)?ass(?:es)?\b/i,
+  /\b(?:god)?damn(?:ed|it|ing)?\b/i,
+  /\bpiss(?:ed|ing|y)?\b/i,
+  /\bhell\b/i,
+];
+
+// Hard profanity that record labels reliably censor on Official Clean / Radio Edits
+const HARD_PROFANITY_PATTERNS = [
   /\bmotherf[\*u@]ck(?:er|ers|ing|in|ed|s)?\b/i,
   /\bf[\*u@]ck(?:er|ers|ing|in|ed|s|wit|tard)?\b/i,
   /\bbullsh[\*i1]t(?:ting|ter|ters|ted|s)?\b/i,
   /\bsh[\*i1]t(?:ty|tier|tiest|ting|ted|head|heads|hole|holes|s)?\b/i,
   /\bb[\*i1]tch(?:es|ing|in|ed|y|ier|iest)?\b/i,
   /\bassh[\*o0]le(?:s)?\b/i,
-  /\b(?:bad|dumb|jack|smart|kick|half-?)?ass(?:es)?\b/i,
-  /\b(?:god)?damn(?:ed|it|ing)?\b/i,
-  /\bpiss(?:ed|ing|y)?\b/i,
   /\bdouche(?:bag|bags)?\b/i,
   /\bnigg(?:er|ers|a|as)\b/i,
   /\bbastard(?:s)?\b/i,
@@ -70,7 +76,12 @@ const BLOCKED_WORD_PATTERNS = [
   /\bfagg?ot(?:s|ry)?\b/i,
   /\bfag(?:s)?\b/i,
   /\bretard(?:ed|s)?\b/i,
-  /\bhell\b/i
+];
+
+// Stem- and inflection-aware patterns catch common derivatives & mild symbol obfuscation without false positives on benign words
+const BLOCKED_WORD_PATTERNS = [
+  ...HARD_PROFANITY_PATTERNS,
+  ...MILD_PROFANITY_PATTERNS,
 ];
 
 // Always-profane Lord's name curses (never reverent in any context)

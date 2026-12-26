@@ -210,9 +210,13 @@ window.addEventListener("popstate", async (event) => {
   }
 });
 
-function applySkin(skinName, customColorOverride) {
-  const allowed = ["dark", "light", "midnight", "linen", "ocean", "retro", "3d", "girly", "custom"];
-  const chosen = allowed.includes(skinName) ? skinName : "dark";
+function applySkin(skinName, customColorOverride, opts = {}) {
+  const aliasMap = { girly: "rose", daylight: "light", night: "dark", blush: "rose" };
+  const raw = String(skinName || "").trim().toLowerCase();
+  const normalized = aliasMap[raw] || raw;
+  const allowed = ["dark", "light", "sepia", "linen", "rose", "midnight", "ocean", "retro", "3d", "custom"];
+  const chosen = allowed.includes(normalized) ? normalized : "dark";
+
   const selectEl = document.getElementById("skin-select");
   if (selectEl && selectEl.value !== chosen) {
     selectEl.value = chosen;
@@ -220,31 +224,24 @@ function applySkin(skinName, customColorOverride) {
   const controlsEl = document.getElementById("custom-skin-controls");
   const colorInputEl = document.getElementById("custom-skin-color");
 
-  if (chosen === "custom" && window.CleanStudioCustomSkin) {
+  // Map "rose" to Clean Music's existing "girly" CSS selector so native styles stay intact
+  const nativeDataSkin = chosen === "rose" ? "girly" : chosen;
+  const hasNativeCss = ["dark", "light", "midnight", "linen", "ocean", "retro", "3d", "girly"].includes(nativeDataSkin);
+
+  if (window.CleanStudioCustomSkin) {
     const st = window.CleanStudioCustomSkin.getState();
     const color = window.CleanStudioCustomSkin.normalizeHex(customColorOverride) || st.color;
-    document.body.setAttribute("data-skin", "dark");
-    window.CleanStudioCustomSkin.apply(color);
+    document.body.setAttribute("data-skin", hasNativeCss ? nativeDataSkin : "dark");
+    window.CleanStudioCustomSkin.applySkin(chosen, color, {
+      persist: opts.persist !== false,
+      silent: Boolean(opts.silent),
+      nativeOnly: hasNativeCss && chosen !== "custom",
+    });
     if (colorInputEl) colorInputEl.value = color;
-    if (controlsEl) controlsEl.style.display = "inline-flex";
+    if (controlsEl) controlsEl.style.display = chosen === "custom" ? "flex" : "none";
   } else {
-    if (window.CleanStudioCustomSkin) window.CleanStudioCustomSkin.clear();
     if (controlsEl) controlsEl.style.display = "none";
-    document.body.setAttribute("data-skin", chosen === "custom" ? "dark" : chosen);
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    const themeColors = {
-      dark: "#111214",
-      light: "#f4f6f8",
-      midnight: "#0a0d16",
-      linen: "#f5efe6",
-      ocean: "#07131c",
-      retro: "#120921",
-      "3d": "#0f131b",
-      girly: "#fff5f8",
-    };
-    if (themeMeta && themeColors[chosen]) {
-      themeMeta.setAttribute("content", themeColors[chosen]);
-    }
+    document.body.setAttribute("data-skin", hasNativeCss ? nativeDataSkin : "dark");
   }
   try {
     localStorage.setItem(SKIN_STORAGE_KEY, chosen);
@@ -253,11 +250,14 @@ function applySkin(skinName, customColorOverride) {
 
 function initSavedSkin() {
   if (window.CleanStudioCustomSkin) {
+    const selectEl = document.getElementById("skin-select");
     const customState = window.CleanStudioCustomSkin.getState();
+    if (selectEl) window.CleanStudioCustomSkin.populateSelect(selectEl, customState.skin);
     const colorInputEl = document.getElementById("custom-skin-color");
     if (colorInputEl && customState.color) colorInputEl.value = customState.color;
-    if (customState.active) {
-      applySkin("custom", customState.color);
+    const hasUnified = Boolean(localStorage.getItem(window.CleanStudioCustomSkin.STORAGE_KEY));
+    if (hasUnified || customState.active) {
+      applySkin(customState.skin, customState.color, { persist: false, silent: true });
       return;
     }
   }
@@ -267,7 +267,7 @@ function initSavedSkin() {
   } catch (e) {
     saved = "dark";
   }
-  applySkin(saved);
+  applySkin(saved, undefined, { persist: false, silent: true });
 }
 
 function registerPwaServiceWorker() {
@@ -594,15 +594,17 @@ if (customSkinColorEl) {
 
 const customSkinSyncBtn = document.getElementById("custom-skin-sync-btn");
 if (customSkinSyncBtn) {
-  customSkinSyncBtn.onclick = () => {
+  customSkinSyncBtn.onclick = async () => {
     if (!window.CleanStudioCustomSkin) return;
+    const selectEl = document.getElementById("skin-select");
     const st = window.CleanStudioCustomSkin.getState();
+    const skin = (selectEl && selectEl.value) || st.skin;
     const color = (customSkinColorEl && customSkinColorEl.value) || st.color;
-    applySkin("custom", color);
-    if (window.CleanStudioSync && window.CleanStudioSync.propagateSkin({ active: true, color })) {
-      return;
-    }
-    if (typeof setStatus === "function") setStatus("Custom skin saved for this device.");
+    applySkin(skin, color);
+    customSkinSyncBtn.disabled = true;
+    const res = await window.CleanStudioCustomSkin.applyToAllApps(skin, color);
+    customSkinSyncBtn.disabled = false;
+    if (typeof setStatus === "function") setStatus(res.message || "Skin applied to all Clean Studio apps!");
   };
 }
 
@@ -817,12 +819,14 @@ if (headerMenuBtn) {
 const headerOverflowMenu = document.getElementById("header-overflow-menu");
 if (headerOverflowMenu) {
   headerOverflowMenu.addEventListener("click", (e) => {
-    if (e.target.closest("button")) {
+    const btn = e.target.closest("button");
+    if (btn && btn.id !== "custom-skin-sync-btn") {
       closeHeaderMenu(true);
     }
   });
-  headerOverflowMenu.addEventListener("change", () => {
-    closeHeaderMenu(false);
+  headerOverflowMenu.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "skin-select" && e.target.value === "custom") return;
+    if (e.target && e.target.id === "custom-skin-color") return;
   });
 }
 document.addEventListener("click", (e) => {
@@ -923,13 +927,13 @@ function applyStudioFamilyPolicyUI() {
 
   if (btn) {
     if (studioFamilyState.paired && studioFamilyState.childName) {
-      btn.textContent = studioFamilyState.childName;
+      btn.textContent = `Linked: ${studioFamilyState.childName}`;
       btn.className = "active-toggle";
     } else if (dev && dev.childName) {
-      btn.textContent = dev.childName;
+      btn.textContent = `Linked: ${dev.childName}`;
       btn.className = "secondary";
     } else {
-      btn.textContent = "Family";
+      btn.textContent = "Link Child Device";
       btn.className = "secondary";
     }
   }
@@ -1032,6 +1036,12 @@ async function syncStudioFamilyPolicy() {
           familyName: studioFamilyState.familyName,
           isParent: studioFamilyState.isParent,
         });
+        if (data.deviceSkin && window.CleanStudioCustomSkin) {
+          if (window.CleanStudioCustomSkin.syncFromRemote(data.deviceSkin)) {
+            const st = window.CleanStudioCustomSkin.getState();
+            applySkin(st.skin, st.color, { persist: false, silent: true });
+          }
+        }
         if (window.CleanStudioLinkGate) window.CleanStudioLinkGate.unlock();
       }
     }

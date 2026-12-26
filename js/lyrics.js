@@ -6,7 +6,8 @@
 let preAutoMuteVolume = userVolume;
 let remoteVolumeUnsupported = false;
 let lastLyricBadgeState = { text: "", tone: "" };
-let activeMuteWindows = []; // [{ id, word, startMs, endMs, lineText, calibrated }]
+let activeMuteWindows = []; // [{ id, word, startMs, endMs, lineText, calibrated, category }]
+let currentTrackIsReligious = false;
 let lyricClockBasePosMs = 0;
 let lyricClockBasePerfMs = 0;
 let lyricClockRunning = false;
@@ -30,6 +31,35 @@ const CUE_SOURCE_PRIORITY = {
   "ai-adjusted": 5,
 };
 const MAX_AI_SCAN_ATTEMPTS = 2; // Stop retrying after 2 audible AI misses and fall back to normal muting
+const WORD_MUTES_FILTER_VERSION = 2; // v2 includes context-aware Lord's name in vain cues
+
+function inferCueCategory(w) {
+  if (w && (w.category === "lords_name" || w.category === "profanity")) return w.category;
+  const word = String(w?.word || "").trim();
+  if (!word) return "profanity";
+  const isCore = BLOCKED_WORD_PATTERNS.some((rx) => rx.test(word));
+  if (isCore) return "profanity";
+  if (
+    (typeof LORDS_NAME_ALWAYS_PROFANE_PATTERNS !== "undefined" &&
+      LORDS_NAME_ALWAYS_PROFANE_PATTERNS.some((rx) => rx.test(word))) ||
+    (typeof LORDS_NAME_IN_VAIN_PATTERNS !== "undefined" &&
+      LORDS_NAME_IN_VAIN_PATTERNS.some((rx) => rx.test(word)))
+  ) {
+    return "lords_name";
+  }
+  return "profanity";
+}
+
+function isLordsNameMuteWindow(w) {
+  return inferCueCategory(w) === "lords_name";
+}
+
+function getActiveMuteWindowsForCurrentPolicy(windowsList = activeMuteWindows) {
+  const list = Array.isArray(windowsList) ? windowsList : [];
+  const filterLords = typeof isLordsNameFilterEnabled === "function" ? isLordsNameFilterEnabled() : true;
+  if (filterLords) return list;
+  return list.filter((w) => !isLordsNameMuteWindow(w));
+}
 
 function isAiLockedSource(source) {
   return source === "ai" || source === "ai-adjusted" || source === "lrc-exact";
@@ -129,6 +159,7 @@ function dedupeAndSortMuteWindows(windows) {
         endMs,
         lineText: String(w.lineText || "").trim().slice(0, 140),
         source,
+        category: inferCueCategory(w),
         calibrated: source !== "lrc",
         aiMissCount
       };
@@ -151,6 +182,9 @@ function dedupeAndSortMuteWindows(windows) {
       } else if (curPrio === prevPrio) {
         prev.endMs = Math.min(prev.startMs + 10000, Math.max(prev.endMs, w.endMs));
         prev.aiMissCount = Math.max(prev.aiMissCount || 0, w.aiMissCount || 0);
+      }
+      if (prev.category !== "profanity" && w.category === "profanity") {
+        prev.category = "profanity";
       }
       if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
         prev.word = prev.word === "swear"
@@ -215,6 +249,7 @@ async function pushSharedMuteRecord(songKey, record) {
         allAiVerified: Boolean(data.record.allAiVerified),
         updatedAt: Number(data.record.updatedAt) || Date.now(),
         revision: Number(data.record.revision) || 1,
+        filterVersion: Number(record.filterVersion) || WORD_MUTES_FILTER_VERSION,
         windows: dedupeAndSortMuteWindows(data.record.windows)
       };
       storedWordMutes[songKey] = canonical;
@@ -290,6 +325,7 @@ function saveWordMuteRecordForTrack(track, windows, markVerifiedCleanIfEmpty = f
     allAiVerified,
     updatedAt: Number(opts.updatedAt) || Date.now(),
     revision: Number(opts.revision) || (Number(prev?.revision) || 0),
+    filterVersion: Number(opts.filterVersion) || Number(prev?.filterVersion) || (cleanedWindows.some((w) => w.category === "lords_name") ? WORD_MUTES_FILTER_VERSION : 0),
     windows: cleanedWindows
   };
 
@@ -373,13 +409,14 @@ function refreshLyricStatusBadgeForActiveWindows() {
     setLyricStatusBadge("Listening (Filter Paused)", "warn");
     return;
   }
-  if (activeMuteWindows.length > 0) {
-    const allAi = activeMuteWindows.every((w) => isAiLockedSource(w.source));
-    const hasCalibrated = activeMuteWindows.some((w) => w.source !== "lrc");
+  const effectiveWindows = getActiveMuteWindowsForCurrentPolicy(activeMuteWindows);
+  if (effectiveWindows.length > 0) {
+    const allAi = effectiveWindows.every((w) => isAiLockedSource(w.source));
+    const hasCalibrated = effectiveWindows.some((w) => w.source !== "lrc");
     const label = allAi ? "AI Exact Mute" : (hasCalibrated ? "Exact Mute" : "Word Mute");
     const suffix = isUsingRemoteSpeaker() && remoteVolumeUnsupported ? " (Local Only)" : "";
     setLyricStatusBadge(
-      `${label} (${activeMuteWindows.length})${suffix}`,
+      `${label} (${effectiveWindows.length})${suffix}`,
       isUsingRemoteSpeaker() && remoteVolumeUnsupported ? "warn" : "armed"
     );
   } else if (typeof autoScanPlanMode !== "undefined" && autoScanPlanMode === "full" && autoScanEnabled) {
@@ -409,9 +446,9 @@ function updateLyricMuteButton() {
   }
 }
 
-// Target EVERY cue that has NOT yet been verified by AI AND has not exhausted its 2-attempt AI retry cap
+// Target EVERY active-policy cue that has NOT yet been verified by AI AND has not exhausted its 2-attempt AI retry cap
 function buildAutoScanTargetsFromWindows(windows) {
-  return dedupeAndSortMuteWindows(windows)
+  return getActiveMuteWindowsForCurrentPolicy(dedupeAndSortMuteWindows(windows))
     .filter((w) => w && !isCueSettledForListening(w))
     .map((w, idx) => ({
       id: w.id || `tgt_${idx}`,
@@ -598,11 +635,11 @@ async function swapCurrentTrackToCleanEdit(originalTrack, cleanEditTrack) {
 }
 
 // --- LRC & Enhanced-LRC Word-Level Extraction ---
-function lineContainsBlockedWord(text) {
-  return containsBlockedWord(text);
+function lineContainsBlockedWord(text, opts = {}) {
+  return containsBlockedWord(text, opts);
 }
 
-function findBlockedMatchesInText(text) {
+function findBlockedMatchesInText(text, opts = {}) {
   const str = String(text || "");
   const hits = [];
   BLOCKED_WORD_PATTERNS.forEach((rx) => {
@@ -612,16 +649,29 @@ function findBlockedMatchesInText(text) {
       hits.push({
         word: m[0],
         index: m.index,
-        length: m[0].length
+        length: m[0].length,
+        category: "profanity"
       });
     }
   });
-  hits.sort((a, b) => a.index - b.index);
-  // Deduplicate overlapping regex matches
+  if (typeof findLordsNameMatchesInText === "function") {
+    const lordsHits = findLordsNameMatchesInText(str, {
+      ...opts,
+      forceEnabled: opts.includeLordsName === true,
+    });
+    lordsHits.forEach((lh) => hits.push(lh));
+  }
+  hits.sort((a, b) => a.index - b.index || (a.category === "profanity" ? -1 : 1) || b.length - a.length);
+  // Deduplicate overlapping regex matches (prefer core profanity if overlapping)
   const deduped = [];
   for (const h of hits) {
     const prev = deduped[deduped.length - 1];
-    if (prev && h.index < prev.index + prev.length) continue;
+    if (prev && h.index < prev.index + prev.length) {
+      if (prev.category !== "profanity" && h.category === "profanity") {
+        prev.category = "profanity";
+      }
+      continue;
+    }
     deduped.push(h);
   }
   return deduped;
@@ -640,7 +690,7 @@ function parseTimestampToMs(minsStr, secsStr, fracStr) {
 }
 
 // Parse standard LRC (and Enhanced LRC `<mm:ss.xx>` word timestamps when present)
-function parseLrcLines(lrcText) {
+function parseLrcLines(lrcText, track = null) {
   if (!lrcText || typeof lrcText !== "string") return [];
   const rows = [];
   const lineRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)/;
@@ -667,43 +717,72 @@ function parseLrcLines(lrcText) {
       startMs,
       text: plainText,
       enhancedTokens,
-      flagged: lineContainsBlockedWord(plainText),
     });
   });
 
   rows.sort((a, b) => a.startMs - b.startMs);
+  const isReligiousSong = typeof isReligiousSongContext === "function"
+    ? isReligiousSongContext(rows, track)
+    : false;
   return rows.map((row, idx) => {
     const nextRow = rows[idx + 1];
     const nextStartMs = nextRow ? nextRow.startMs : row.startMs + 4500;
+    const flagged = findBlockedMatchesInText(row.text, {
+      track,
+      isReligiousSong,
+      includeLordsName: true,
+    }).length > 0;
     return {
       ...row,
+      isReligiousSong,
+      flagged,
       endMs: nextStartMs,
     };
   });
 }
 
 // Extract tight word-level mute windows from parsed LRC lines (capping instrumental gaps!)
-function extractWordMuteWindowsFromLrc(lines) {
+function extractWordMuteWindowsFromLrc(lines, track = null) {
   const windows = [];
+  const isReligiousSong = Array.isArray(lines) && lines.length > 0 && typeof lines[0].isReligiousSong === "boolean"
+    ? lines[0].isReligiousSong
+    : (typeof isReligiousSongContext === "function" ? isReligiousSongContext(lines, track) : false);
+  const matchOpts = { track, isReligiousSong, includeLordsName: true };
 
   (lines || []).forEach((line, lineIdx) => {
-    if (!line || !line.flagged) return;
+    if (!line) return;
+    const lineMatches = findBlockedMatchesInText(line.text, matchOpts);
+    if (!lineMatches.length) return;
 
-    // 1. If Enhanced LRC provided exact inline word timestamps, use them directly!
+    // 1. If Enhanced LRC provided exact inline word timestamps, map single- or multi-word matches directly!
     if (Array.isArray(line.enhancedTokens) && line.enhancedTokens.length > 0) {
+      const tokenSpans = [];
+      let rebuilt = "";
       line.enhancedTokens.forEach((tok, tokIdx) => {
-        const matches = findBlockedMatchesInText(tok.text);
-        if (!matches.length) return;
-        const nextTok = line.enhancedTokens[tokIdx + 1];
-        const rawEnd = nextTok ? nextTok.startMs : Math.min(line.endMs, tok.startMs + 650);
-        const dur = Math.min(900, Math.max(350, rawEnd - tok.startMs));
+        if (!tok.text) return;
+        if (rebuilt.length > 0) rebuilt += " ";
+        const startChar = rebuilt.length;
+        rebuilt += tok.text;
+        tokenSpans.push({ tok, tokIdx, startChar, endChar: rebuilt.length });
+      });
+      const enhMatches = findBlockedMatchesInText(rebuilt, matchOpts);
+      enhMatches.forEach((m, hitIdx) => {
+        const covered = tokenSpans.filter((sp) => sp.endChar > m.index && sp.startChar < m.index + m.length);
+        if (!covered.length) return;
+        const firstTok = covered[0].tok;
+        const lastIdx = covered[covered.length - 1].tokIdx;
+        const lastTok = covered[covered.length - 1].tok;
+        const nextTok = line.enhancedTokens[lastIdx + 1];
+        const rawEnd = nextTok ? nextTok.startMs : Math.min(line.endMs, lastTok.startMs + 650);
+        const dur = Math.min(1800, Math.max(350, rawEnd - firstTok.startMs));
         windows.push({
-          id: `lrc_enh_${lineIdx}_${tokIdx}`,
-          word: matches[0].word,
-          startMs: Math.max(0, tok.startMs - 160),
-          endMs: tok.startMs + dur + 120,
+          id: `lrc_enh_${lineIdx}_${hitIdx}`,
+          word: m.word,
+          startMs: Math.max(0, firstTok.startMs - 160),
+          endMs: firstTok.startMs + dur + 120,
           lineText: line.text,
           source: "lrc-exact",
+          category: m.category || "profanity",
           calibrated: true
         });
       });
@@ -714,15 +793,18 @@ function extractWordMuteWindowsFromLrc(lines) {
     const rawGapMs = Math.max(700, (line.endMs || line.startMs + 3500) - line.startMs);
     const wordCount = Math.max(1, line.text.split(/\s+/).filter(Boolean).length);
     const estimatedSungMs = Math.min(rawGapMs, Math.max(1100, Math.min(5500, wordCount * 340)));
-
-    const matches = findBlockedMatchesInText(line.text);
     const totalLen = Math.max(1, line.text.length);
 
-    matches.forEach((m, hitIdx) => {
+    lineMatches.forEach((m, hitIdx) => {
       const centerRatio = (m.index + m.length * 0.5) / totalLen;
       const estimatedCenterMs = line.startMs + estimatedSungMs * centerRatio;
-      const startMs = Math.max(line.startMs - 150, estimatedCenterMs - WORD_MUTE_DEFAULT_HALF_MS);
-      const endMs = Math.min(line.startMs + estimatedSungMs + 250, estimatedCenterMs + WORD_MUTE_DEFAULT_HALF_MS);
+      // Give multi-word phrases (e.g., "Oh my God") a slightly wider proportional window
+      const phraseWords = m.word.split(/\s+/).filter(Boolean).length;
+      const halfMs = phraseWords > 1
+        ? Math.min(950, WORD_MUTE_DEFAULT_HALF_MS + (phraseWords - 1) * 180)
+        : WORD_MUTE_DEFAULT_HALF_MS;
+      const startMs = Math.max(line.startMs - 150, estimatedCenterMs - halfMs);
+      const endMs = Math.min(line.startMs + estimatedSungMs + 250, estimatedCenterMs + halfMs);
 
       windows.push({
         id: `lrc_est_${lineIdx}_${hitIdx}`,
@@ -731,6 +813,7 @@ function extractWordMuteWindowsFromLrc(lines) {
         endMs: Math.round(Math.max(startMs + 550, endMs)),
         lineText: line.text,
         source: "lrc",
+        category: m.category || "profanity",
         calibrated: false
       });
     });
@@ -743,6 +826,9 @@ function extractWordMuteWindowsFromLrc(lines) {
     const prev = merged[merged.length - 1];
     if (prev && w.startMs <= prev.endMs + 150) {
       prev.endMs = Math.max(prev.endMs, w.endMs);
+      if (prev.category !== "profanity" && w.category === "profanity") {
+        prev.category = "profanity";
+      }
       if (!prev.word.includes(w.word)) prev.word = `${prev.word}, ${w.word}`;
     } else {
       merged.push(w);
@@ -788,6 +874,69 @@ async function queryLrclibSearch(trackName, artistName, durationSec) {
   return withSynced[0].syncedLyrics;
 }
 
+async function fetchSyncedLrcForTrack(full, track) {
+  const rawTitle = full.name || track.name || "";
+  const cleanedTitle = cleanTrackTitleForLyrics(rawTitle);
+  const artist = (full.artists && full.artists[0] && full.artists[0].name)
+    || (track.artists && track.artists[0] && track.artists[0].name)
+    || "";
+  const durationSec = Math.round(((full.duration_ms || track.duration_ms || 0) / 1000));
+  if (!rawTitle || !artist) return null;
+
+  let lrcText = await queryLrclibExact(rawTitle, artist, durationSec);
+  if (!lrcText && cleanedTitle && cleanedTitle.toLowerCase() !== rawTitle.toLowerCase()) {
+    lrcText = await queryLrclibExact(cleanedTitle, artist, durationSec);
+  }
+  if (!lrcText) {
+    lrcText = await queryLrclibSearch(cleanedTitle || rawTitle, artist, durationSec);
+  }
+  return lrcText || null;
+}
+
+// One-time upgrade for pre-v2 cached/shared tracks: merge any newly detected Lord's-name-in-vain cues
+// from LRCLIB without ever overwriting existing AI or manual timestamps!
+async function upgradeLegacyRecordWithLordsNameCues(full, track, songKey, activeRecord) {
+  if (!navigator.onLine || !full || !songKey || !activeRecord) return;
+  try {
+    const lrcText = await fetchSyncedLrcForTrack(full, track);
+    if (currentSyncedTrackUri !== track.uri) return;
+    if (!lrcText) {
+      if (storedWordMutes[songKey]) {
+        storedWordMutes[songKey].filterVersion = WORD_MUTES_FILTER_VERSION;
+        persistStoredWordMutes();
+      }
+      return;
+    }
+    syncedLyricLines = parseLrcLines(lrcText, full);
+    currentTrackIsReligious = Boolean(syncedLyricLines[0]?.isReligiousSong);
+    if (typeof storeKaraokeLyricsInCache === "function") {
+      storeKaraokeLyricsInCache(track.uri, lrcText, "");
+    }
+    const extracted = extractWordMuteWindowsFromLrc(syncedLyricLines, full);
+    const newLordsWindows = extracted.filter((w) => w.category === "lords_name");
+    const existing = dedupeAndSortMuteWindows(activeRecord.windows || []);
+    const additions = newLordsWindows.filter(
+      (nw) => !existing.some((ex) => Math.abs(ex.startMs - nw.startMs) <= 2200)
+    );
+    if (additions.length > 0) {
+      const merged = dedupeAndSortMuteWindows([...existing, ...additions]);
+      saveWordMuteRecordForTrack(full, merged, false, { filterVersion: WORD_MUTES_FILTER_VERSION });
+      const pendingTargets = buildAutoScanTargetsFromWindows(merged);
+      if (pendingTargets.length > 0 && typeof configureAutoScanForTrack === "function") {
+        configureAutoScanForTrack(full, "targeted", pendingTargets);
+      }
+      maybeReportQuestionableMuteCount(full, getActiveMuteWindowsForCurrentPolicy(merged));
+      refreshLyricStatusBadgeForActiveWindows();
+      if (typeof renderDetailsMuteCues === "function" && document.getElementById("details-mute-cues")) {
+        renderDetailsMuteCues(full);
+      }
+    } else if (storedWordMutes[songKey]) {
+      storedWordMutes[songKey].filterVersion = WORD_MUTES_FILTER_VERSION;
+      persistStoredWordMutes();
+    }
+  } catch (e) {}
+}
+
 // Load local cached cues immediately, check shared Cloudflare D1 database, then fall back to LRCLIB
 async function loadSyncedLyricsForTrack(track) {
   if (!track || !track.uri) return;
@@ -795,6 +944,7 @@ async function loadSyncedLyricsForTrack(track) {
   currentSyncedTrackUri = track.uri;
   syncedLyricLines = [];
   activeMuteWindows = [];
+  currentTrackIsReligious = typeof isReligiousTrackMetadata === "function" ? isReligiousTrackMetadata(track) : false;
   if (typeof refreshKaraokeViewForTrack === "function") {
     refreshKaraokeViewForTrack(track, false);
   }
@@ -806,6 +956,7 @@ async function loadSyncedLyricsForTrack(track) {
   }
 
   const full = trackLookupByUri.get(track.uri) || track;
+  currentTrackIsReligious = typeof isReligiousTrackMetadata === "function" ? isReligiousTrackMetadata(full) : false;
   if (typeof configureAutoScanForTrack === "function") configureAutoScanForTrack(full, "idle");
 
   if (!lyricMuteEnabled) {
@@ -867,6 +1018,12 @@ async function loadSyncedLyricsForTrack(track) {
 
   // If we now have a saved/shared record (either with mute cues or explicitly calibrated clean), use it!
   if (activeRecord && Array.isArray(activeRecord.windows)) {
+    const needsLordsNameUpgrade =
+      (typeof isLordsNameFilterEnabled !== "function" || isLordsNameFilterEnabled()) &&
+      !currentTrackIsReligious &&
+      (Number(activeRecord.filterVersion) || 0) < WORD_MUTES_FILTER_VERSION &&
+      !activeRecord.windows.some((w) => isLordsNameMuteWindow(w));
+
     if (activeRecord.windows.length > 0) {
       activeMuteWindows = dedupeAndSortMuteWindows(activeRecord.windows);
       if (!sharedRecord && songKey) {
@@ -880,9 +1037,16 @@ async function loadSyncedLyricsForTrack(track) {
         configureAutoScanForTrack(full, "targeted", pendingTargets);
       }
 
+      const effectiveCount = getActiveMuteWindowsForCurrentPolicy(activeMuteWindows).length;
       refreshLyricStatusBadgeForActiveWindows();
       const sourceLabel = sharedRecord ? "shared" : (activeRecord.calibrated ? "exact" : "saved");
-      setStatus(`Loaded ${activeMuteWindows.length} ${sourceLabel} mute timestamp(s) for "${full.name || "song"}"`);
+      if (effectiveCount > 0) {
+        setStatus(`Loaded ${effectiveCount} ${sourceLabel} mute timestamp(s) for "${full.name || "song"}"`);
+      }
+
+      if (needsLordsNameUpgrade) {
+        upgradeLegacyRecordWithLordsNameCues(full, track, songKey, activeRecord);
+      }
 
       if (pendingTargets.length > 0) {
         // Skip Clean Edit auto-swap while Listening is actively capturing uncalibrated/manual timestamps
@@ -899,6 +1063,9 @@ async function loadSyncedLyricsForTrack(track) {
     if (activeRecord.calibrated) {
       activeMuteWindows = [];
       setLyricStatusBadge("Lyrics: Clean", "armed");
+      if (needsLordsNameUpgrade) {
+        upgradeLegacyRecordWithLordsNameCues(full, track, songKey, activeRecord);
+      }
       return;
     }
   }
@@ -907,53 +1074,50 @@ async function loadSyncedLyricsForTrack(track) {
   setLyricStatusBadge("Lyrics: Checking...");
 
   const rawTitle = full.name || track.name || "";
-  const cleanedTitle = cleanTrackTitleForLyrics(rawTitle);
   const artist = (full.artists && full.artists[0] && full.artists[0].name)
     || (track.artists && track.artists[0] && track.artists[0].name)
     || "";
-  const durationSec = Math.round(((full.duration_ms || track.duration_ms || 0) / 1000));
   if (!rawTitle || !artist) {
     setLyricStatusBadge("Lyrics: Unavailable");
     return;
   }
 
   try {
-    let lrcText = await queryLrclibExact(rawTitle, artist, durationSec);
-    if (!lrcText && cleanedTitle && cleanedTitle.toLowerCase() !== rawTitle.toLowerCase()) {
-      lrcText = await queryLrclibExact(cleanedTitle, artist, durationSec);
-    }
-    if (!lrcText) {
-      lrcText = await queryLrclibSearch(cleanedTitle || rawTitle, artist, durationSec);
-    }
+    const lrcText = await fetchSyncedLrcForTrack(full, track);
 
     if (currentSyncedTrackUri !== track.uri) return;
 
     if (lrcText) {
-      syncedLyricLines = parseLrcLines(lrcText);
+      syncedLyricLines = parseLrcLines(lrcText, full);
+      currentTrackIsReligious = Boolean(syncedLyricLines[0]?.isReligiousSong);
       if (typeof storeKaraokeLyricsInCache === "function") {
         storeKaraokeLyricsInCache(track.uri, lrcText, "");
       }
       if (typeof refreshKaraokeViewForTrack === "function") {
         refreshKaraokeViewForTrack(full, true);
       }
-      const extractedWindows = extractWordMuteWindowsFromLrc(syncedLyricLines);
+      const extractedWindows = extractWordMuteWindowsFromLrc(syncedLyricLines, full);
+      const effectiveExtracted = getActiveMuteWindowsForCurrentPolicy(extractedWindows);
 
       if (!lyricMuteEnabled) {
         setLyricStatusBadge("Lyrics: Off");
       } else if (extractedWindows.length > 0) {
         activeMuteWindows = extractedWindows;
-        maybeReportQuestionableMuteCount(full, extractedWindows);
+        maybeReportQuestionableMuteCount(full, effectiveExtracted);
         // Persist the computed word-level timestamps so future plays load them immediately
-        const allAiLocked = extractedWindows.every((w) => isAiLockedSource(w.source));
-        saveWordMuteRecordForTrack(full, extractedWindows, false);
-        if (!allAiLocked && typeof configureAutoScanForTrack === "function") {
-          configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(extractedWindows));
+        const allAiLocked = effectiveExtracted.length > 0 && effectiveExtracted.every((w) => isAiLockedSource(w.source));
+        saveWordMuteRecordForTrack(full, extractedWindows, false, { filterVersion: WORD_MUTES_FILTER_VERSION });
+        const scanTargets = buildAutoScanTargetsFromWindows(extractedWindows);
+        if (scanTargets.length > 0 && typeof configureAutoScanForTrack === "function") {
+          configureAutoScanForTrack(full, "targeted", scanTargets);
         }
         refreshLyricStatusBadgeForActiveWindows();
-        if (typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled && !allAiLocked) {
+        if (effectiveExtracted.length === 0) {
+          setLyricStatusBadge("Lyrics: Clean", "armed");
+        } else if (typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive && autoScanEnabled && !allAiLocked) {
           setStatus(`Listening for exact swear timestamps on "${full.name || "song"}" (uncalibrated filter paused)`);
         } else {
-          setStatus(`Word mute armed (${extractedWindows.length}) — checking for official Clean Edit...`);
+          setStatus(`Word mute armed (${effectiveExtracted.length}) — checking for official Clean Edit...`);
           findOfficialCleanEditOnSpotify(full).then((cleanEdit) => {
             if (cleanEdit && currentSyncedTrackUri === track.uri && lyricMuteEnabled) {
               swapCurrentTrackToCleanEdit(full, cleanEdit);
@@ -965,7 +1129,7 @@ async function loadSyncedLyricsForTrack(track) {
       }
     } else if (activeRecord && Array.isArray(activeRecord.windows) && activeRecord.windows.length > 0) {
       activeMuteWindows = activeRecord.windows.slice();
-      maybeReportQuestionableMuteCount(full, activeMuteWindows);
+      maybeReportQuestionableMuteCount(full, getActiveMuteWindowsForCurrentPolicy(activeMuteWindows));
       if (!activeRecord.calibrated && typeof configureAutoScanForTrack === "function") {
         configureAutoScanForTrack(full, "targeted", buildAutoScanTargetsFromWindows(activeMuteWindows));
       }
@@ -1136,9 +1300,10 @@ async function evaluateSyncedLyricAutoMute(posMs) {
   const listeningActive = typeof autoScanEnabled !== "undefined" && autoScanEnabled
     && typeof autoScanCaptureActive !== "undefined" && autoScanCaptureActive;
 
+  const policyWindows = getActiveMuteWindowsForCurrentPolicy(activeMuteWindows);
   const eligibleWindows = listeningActive
-    ? activeMuteWindows.filter((w) => isCueSettledForListening(w))
-    : activeMuteWindows;
+    ? policyWindows.filter((w) => isCueSettledForListening(w))
+    : policyWindows;
 
   if (!lyricMuteEnabled || eligibleWindows.length === 0) {
     if (lyricAutoMutedActive) {
@@ -1229,4 +1394,49 @@ async function toggleLyricMute() {
     }
   }
   setStatus(lyricMuteEnabled ? "Lyric Mute enabled (exact word timestamps)" : "Lyric Mute disabled");
+}
+
+function handleLordsNameFilterPolicyChanged() {
+  refreshLyricStatusBadgeForActiveWindows();
+  if (typeof evaluateSyncedLyricAutoMute === "function") {
+    evaluateSyncedLyricAutoMute(getInterpolatedPlaybackPosMs());
+  }
+  if (currentPlayingTrack && !isEpisodeUri(currentPlayingTrack.uri) && !isRssEpisodeUri(currentPlayingTrack.uri)) {
+    const full = trackLookupByUri.get(currentPlayingTrack.uri) || currentPlayingTrack;
+    if (typeof isLordsNameFilterEnabled === "function" && isLordsNameFilterEnabled() && lyricMuteEnabled) {
+      const { key, record } = getStoredMuteRecordForTrack(full);
+      if (record && (Number(record.filterVersion) || 0) < WORD_MUTES_FILTER_VERSION && !currentTrackIsReligious) {
+        upgradeLegacyRecordWithLordsNameCues(full, currentPlayingTrack, key, record);
+      } else if (!record && syncedLyricLines.length === 0) {
+        currentSyncedTrackUri = null;
+        loadSyncedLyricsForTrack(currentPlayingTrack);
+      }
+    }
+    if (typeof refreshKaraokeViewForTrack === "function") {
+      refreshKaraokeViewForTrack(full, true);
+    }
+    if (typeof renderDetailsMuteCues === "function" && document.getElementById("details-mute-cues")) {
+      renderDetailsMuteCues(full);
+    }
+  }
+  if (typeof renderDetailsFilterControls === "function" && document.getElementById("details-filter-controls")) {
+    renderDetailsFilterControls();
+  }
+}
+
+function toggleLordsNameFilter() {
+  if (typeof isLordsNameFilterControlledByParent === "function" && isLordsNameFilterControlledByParent()) {
+    setStatus("Lord's Name in Vain filter is managed by Clean Studio Parent Portal");
+    return;
+  }
+  const nextVal = !(typeof isLordsNameFilterEnabled === "function" ? isLordsNameFilterEnabled() : true);
+  if (typeof saveLordsNameFilterSettingToStorage === "function") {
+    saveLordsNameFilterSettingToStorage(nextVal);
+  }
+  handleLordsNameFilterPolicyChanged();
+  setStatus(
+    nextVal
+      ? "Lord's Name in Vain filter enabled (keeps worship & religious lyrics)"
+      : "Lord's Name in Vain filter disabled"
+  );
 }

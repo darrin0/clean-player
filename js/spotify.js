@@ -1397,9 +1397,12 @@ function renderDetailsMuteCues(track) {
 
   const full = trackLookupByUri.get(track.uri) || track;
   const { record } = getStoredMuteRecordForTrack(full);
-  const cues = dedupeAndSortMuteWindows(
+  const allCues = dedupeAndSortMuteWindows(
     (record && Array.isArray(record.windows)) ? record.windows : activeMuteWindows
   );
+  const cues = typeof getActiveMuteWindowsForCurrentPolicy === "function"
+    ? getActiveMuteWindowsForCurrentPolicy(allCues)
+    : allCues;
 
   const allSettled = cues.length > 0 && cues.every((c) => typeof isCueSettledForListening === "function"
     ? isCueSettledForListening(c)
@@ -1422,10 +1425,13 @@ function renderDetailsMuteCues(track) {
       const srcClass = cue.source === "ai-adjusted" || cue.source === "ai" || cue.source === "lrc-exact"
         ? "mute-cue-source exact"
         : "mute-cue-source";
+      const catBadge = cue.category === "lords_name"
+        ? ` <span class="mute-cue-source">Lord's Name</span>`
+        : "";
       return `
         <div class="mute-cue-row" data-cue-id="${escapeHtml(cue.id)}">
           <div class="mute-cue-top">
-            <span class="mute-cue-word">${escapeHtml(maskSwearWordPreview(cue.word))} <span class="${srcClass}">${escapeHtml(srcLabel)}</span></span>
+            <span class="mute-cue-word">${escapeHtml(maskSwearWordPreview(cue.word))} <span class="${srcClass}">${escapeHtml(srcLabel)}</span>${catBadge}</span>
             <span class="mute-cue-time">${escapeHtml(range)} (${durSec}s)</span>
           </div>
           <div class="mute-cue-actions">
@@ -1542,6 +1548,9 @@ function renderDetailsFilterControls() {
     }
   }
 
+  const lordsFilterOn = typeof isLordsNameFilterEnabled === "function" ? isLordsNameFilterEnabled() : true;
+  const lordsParentLocked = typeof isLordsNameFilterControlledByParent === "function" && isLordsNameFilterControlledByParent();
+
   host.innerHTML = `
     <div class="filter-controls-box">
       <div class="detail-key" style="margin-bottom:8px;">Profanity Filter &amp; Auto-Scan</div>
@@ -1549,6 +1558,10 @@ function renderDetailsFilterControls() {
         <button type="button" id="details-lyric-mute-btn" class="${lyricMuteEnabled ? "active-toggle" : "secondary"}">${lyricMuteEnabled ? "Lyric Mute: On" : "Lyric Mute: Off"}</button>
         <button type="button" id="details-auto-scan-btn" class="${autoScanEnabled ? "active-toggle" : "secondary"}">${autoScanEnabled ? "Auto-Scan: On" : "Auto-Scan: Off"}</button>
       </div>
+      <div class="filter-toggle-row" style="margin-top:8px;">
+        <button type="button" id="details-lords-name-btn" class="${lordsFilterOn ? "active-toggle" : "secondary"}" ${lordsParentLocked ? 'title="Managed by Clean Studio Parent Portal"' : ""}>Lord's Name in Vain: ${lordsFilterOn ? "On" : "Off"}${lordsParentLocked ? " (Parent)" : ""}</button>
+      </div>
+      <div class="status" style="margin-top:4px;">${lordsFilterOn ? "Filters casual exclamations like \"Oh my God\" while keeping worship & religious lyrics." : "Lord's name in vain filter is turned off."}</div>
       ${captureHtml}
       <div class="device-name-box">
         <div class="detail-key" style="margin-bottom:6px;">This Device Name (Shown to Other Devices)</div>
@@ -1581,6 +1594,11 @@ function renderDetailsFilterControls() {
 
   const scanBtn = document.getElementById("details-auto-scan-btn");
   if (scanBtn) scanBtn.onclick = () => toggleAutoScan();
+
+  const lordsBtn = document.getElementById("details-lords-name-btn");
+  if (lordsBtn) lordsBtn.onclick = () => {
+    if (typeof toggleLordsNameFilter === "function") toggleLordsNameFilter();
+  };
 
   const tabBtn = document.getElementById("autoscan-tab-btn");
   if (tabBtn) {

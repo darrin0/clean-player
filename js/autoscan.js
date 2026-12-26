@@ -48,9 +48,12 @@ function isTabAudioCaptureSupported() {
 function isCurrentTrackCalibratedExact() {
   if (!currentPlayingTrack || !currentPlayingTrack.uri) return false;
   if (autoScanPlanMode === "full") return false;
-  if (Array.isArray(activeMuteWindows) && activeMuteWindows.length > 0) {
+  const effectiveWindows = typeof getActiveMuteWindowsForCurrentPolicy === "function"
+    ? getActiveMuteWindowsForCurrentPolicy(activeMuteWindows)
+    : activeMuteWindows;
+  if (Array.isArray(effectiveWindows) && effectiveWindows.length > 0) {
     // Settled when EVERY cue is either AI-locked OR exhausted after 2 misses (handed back to fallback muting)
-    return activeMuteWindows.every((w) => typeof isCueSettledForListening === "function"
+    return effectiveWindows.every((w) => typeof isCueSettledForListening === "function"
       ? isCueSettledForListening(w)
       : (typeof isAiLockedSource === "function" && isAiLockedSource(w.source)));
   }
@@ -480,6 +483,8 @@ async function sendClipToWorkersAi(track, slice, promptHint, isFullSongMode, tar
         clipStartMs: Math.round(slice.actualStartMs),
         clipDurationMs: Math.round(slice.durationMs),
         promptHint: promptHint || "",
+        filterLordsNameInVain: typeof isLordsNameFilterEnabled === "function" ? isLordsNameFilterEnabled() : true,
+        isReligiousSong: Boolean(typeof currentTrackIsReligious !== "undefined" && currentTrackIsReligious),
       }),
     });
 

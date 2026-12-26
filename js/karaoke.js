@@ -203,8 +203,38 @@ const KARAOKE_CLEAN_RULES = [
   { rx: /\bhell\b/gi, rep: "heck" }
 ];
 
+// Clean singable substitutes for Lord's name in vain (only applied when filter is ON and NOT religious/worship)
+const KARAOKE_LORDS_NAME_RULES = [
+  { rx: /\boh[,\s]+my\s+f[\*u@]ck(?:ing|in'?)\s+god\b/gi, rep: "oh my gosh" },
+  { rx: /\boh[,\s]+my\s+(?:(?:freak(?:ing|in'?)|good|sweet|dear|actual|literal)\s+)?god\b/gi, rep: "oh my gosh" },
+  { rx: /\bo[,\s]+my\s+god\b/gi, rep: "oh my gosh" },
+  { rx: /\bo-?m-?g\b/gi, rep: "oh my gosh" },
+  { rx: /\boh[,\s]+god\b/gi, rep: "oh gosh" },
+  { rx: /\bmy\s+god\s*!/gi, rep: "my goodness!" },
+  { rx: /\bfor\s+god(?:'s|s)?\s+sake(?:s)?\b/gi, rep: "for goodness' sake" },
+  { rx: /\bfor\s+christ(?:'s|s)?\s+sake(?:s)?\b/gi, rep: "for goodness' sake" },
+  { rx: /\bfor\s+chrissake(?:s)?\b/gi, rep: "for goodness' sake" },
+  { rx: /\bfor\s+the\s+love\s+of\s+(?:god|christ|jesus)\b/gi, rep: "for goodness' sake" },
+  { rx: /\b(what|why|who|where|how)\s+in\s+(?:god(?:'s|s)?|christ(?:'s|s)?|the\s+lord(?:'s|s)?)\s+name\b/gi, rep: "$1 on earth" },
+  { rx: /\bi\s+sw(?:ear|ore)\s+to\s+god\b/gi, rep: "I promise you" },
+  { rx: /\bsw(?:ear|ore)\s+to\s+god\b/gi, rep: "promise you" },
+  { rx: /\bjesus\s+(?:f[\*u@]ck(?:ing|in'?)|motherf[\*u@]ck(?:ing|in'?)|h\.?)\s+christ\b/gi, rep: "goodness gracious" },
+  { rx: /\bjesus\s+christ\b/gi, rep: "goodness gracious" },
+  { rx: /\boh[,\s]+(?:sweet\s+|dear\s+)?jesus\b/gi, rep: "oh goodness" },
+  { rx: /\bsweet\s+(?:baby\s+)?jesus\b/gi, rep: "goodness gracious" },
+  { rx: /\bjesus\s*!/gi, rep: "goodness!" },
+  { rx: /\bchrist\s+almighty\b/gi, rep: "goodness gracious" },
+  { rx: /\boh[,\s]+christ\b/gi, rep: "oh goodness" },
+  { rx: /\bgood\s+god\b/gi, rep: "goodness me" },
+  { rx: /\bgod\s+almighty\b/gi, rep: "goodness gracious" },
+  { rx: /\boh[,\s]+my\s+lord\b/gi, rep: "oh my word" },
+  { rx: /\bgood\s+lord\b/gi, rep: "goodness me" },
+  { rx: /\bgod[\s-]+d[a\*@]mn(?:ed|it|ing)?\b/gi, rep: "doggone" },
+  { rx: /\bgod[\s-]*dammit\b/gi, rep: "darn it" },
+];
+
 // Sanitize a single lyric line into safe tokens: [{ text: string, replaced: boolean }]
-function sanitizeKaraokeLine(rawText) {
+function sanitizeKaraokeLine(rawText, opts = {}) {
   const str = String(rawText || "").trim();
   if (!str) return { tokens: [], replacedCount: 0, isInterlude: true };
 
@@ -224,6 +254,28 @@ function sanitizeKaraokeLine(rawText) {
       });
     }
   });
+
+  // Lord's name in vain singable swaps (skipped automatically on worship/religious songs & lines)
+  const filterLords = typeof isLordsNameFilterEnabled === "function" ? isLordsNameFilterEnabled() : true;
+  const lineIsReligious = Boolean(opts.isReligiousSong) || (typeof isReligiousLine === "function" && isReligiousLine(str));
+  if (filterLords && !lineIsReligious) {
+    KARAOKE_LORDS_NAME_RULES.forEach((rule, idx) => {
+      const gRx = new RegExp(rule.rx.source, "gi");
+      let m;
+      while ((m = gRx.exec(str)) !== null) {
+        const repText = rule.rep.includes("$1") && m[1]
+          ? rule.rep.replace("$1", m[1])
+          : rule.rep;
+        matches.push({
+          start: m.index,
+          end: m.index + m[0].length,
+          original: m[0],
+          replacement: matchReplacementCase(m[0], repText),
+          priority: 250 + idx,
+        });
+      }
+    });
+  }
 
   // Include parent-configured custom blocked words from Clean Studio Family Link
   const customWords = (typeof studioFamilyState !== "undefined" && studioFamilyState.paired && Array.isArray(studioFamilyState.policy?.customBlockedWords))
@@ -560,11 +612,14 @@ function renderKaraokeLyrics(parsedLines, plainLyrics) {
 
   if (Array.isArray(parsedLines) && parsedLines.length > 0) {
     karaokeIsSynced = true;
+    const isReligiousSong = typeof isReligiousSongContext === "function"
+      ? isReligiousSongContext(parsedLines, currentPlayingTrack)
+      : false;
     const listWrap = document.createElement("div");
     listWrap.className = "karaoke-lines-wrap";
 
     parsedLines.forEach((row) => {
-      const sanitized = sanitizeKaraokeLine(row.text);
+      const sanitized = sanitizeKaraokeLine(row.text, { isReligiousSong });
       karaokeTotalReplaced += sanitized.replacedCount;
       const lineObj = {
         startMs: row.startMs,
@@ -596,10 +651,14 @@ function renderKaraokeLyrics(parsedLines, plainLyrics) {
 
   if (plainLyrics && plainLyrics.trim()) {
     karaokeIsSynced = false;
+    const rawLines = plainLyrics.split(/\r?\n/);
+    const isReligiousSong = typeof isReligiousSongContext === "function"
+      ? isReligiousSongContext(rawLines, currentPlayingTrack)
+      : false;
     const listWrap = document.createElement("div");
     listWrap.className = "karaoke-lines-wrap unsynced";
 
-    plainLyrics.split(/\r?\n/).forEach((rawLine) => {
+    rawLines.forEach((rawLine) => {
       const trimmed = rawLine.trim();
       if (!trimmed) {
         const spacer = document.createElement("div");
@@ -607,7 +666,7 @@ function renderKaraokeLyrics(parsedLines, plainLyrics) {
         listWrap.appendChild(spacer);
         return;
       }
-      const sanitized = sanitizeKaraokeLine(trimmed);
+      const sanitized = sanitizeKaraokeLine(trimmed, { isReligiousSong });
       karaokeTotalReplaced += sanitized.replacedCount;
       const lineObj = {
         startMs: 0,

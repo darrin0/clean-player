@@ -27,6 +27,7 @@ const RECENT_STORAGE_KEY = "clean_player_recent_tracks_v1";
 const CACHED_PLAYLISTS_KEY = "clean_player_cached_playlists_v1";
 const SKIN_STORAGE_KEY = "clean_player_skin_v1";
 const LYRIC_MUTE_STORAGE_KEY = "clean_player_lyric_mute_v1";
+const LORDS_NAME_FILTER_STORAGE_KEY = "clean_player_lords_name_filter_v1";
 const AUTO_SCAN_STORAGE_KEY = "clean_player_auto_scan_v1";
 const RSS_FEEDS_STORAGE_KEY = "clean_player_rss_feeds_v1";
 const RSS_RESUME_STORAGE_KEY = "clean_player_rss_resume_v1";
@@ -72,6 +73,73 @@ const BLOCKED_WORD_PATTERNS = [
   /\bhell\b/i
 ];
 
+// Always-profane Lord's name curses (never reverent in any context)
+const LORDS_NAME_ALWAYS_PROFANE_PATTERNS = [
+  /\bgod[\s-]+d[a\*@]mn(?:ed|it|ing)?\b/i,
+  /\bgod[\s-]*dammit\b/i,
+  /\bjesus\s+(?:f[\*u@]ck(?:ing|in'?)|motherf[\*u@]ck(?:ing|in'?)|h\.?)\s+christ\b/i,
+  /\boh[,\s]+my\s+f[\*u@]ck(?:ing|in'?)\s+god\b/i,
+];
+
+// Context-aware Lord's name in vain expressions (filtered unless in a religious/worship line or song)
+const LORDS_NAME_IN_VAIN_PATTERNS = [
+  /\boh[,\s]+my\s+(?:(?:freak(?:ing|in'?)|good|sweet|dear|actual|literal)\s+)?god\b/i,
+  /\bo[,\s]+my\s+god\b/i,
+  /\bo-?m-?g\b/i,
+  /\boh[,\s]+god\b/i,
+  /\bmy\s+god\s*!/i,
+  /\bfor\s+god(?:'s|s)?\s+sake(?:s)?\b/i,
+  /\bfor\s+christ(?:'s|s)?\s+sake(?:s)?\b/i,
+  /\bfor\s+chrissake(?:s)?\b/i,
+  /\bfor\s+the\s+love\s+of\s+(?:god|christ|jesus)\b/i,
+  /\b(?:what|why|who|where|how)\s+in\s+(?:god(?:'s|s)?|christ(?:'s|s)?|the\s+lord(?:'s|s)?)\s+name\b/i,
+  /\b(?:i\s+)?sw(?:ear|ore)\s+to\s+god\b/i,
+  /\bjesus\s+christ\b/i,
+  /\boh[,\s]+(?:sweet\s+|dear\s+)?jesus\b/i,
+  /\bsweet\s+(?:baby\s+)?jesus\b/i,
+  /\bjesus\s*!/i,
+  /\bchrist\s+almighty\b/i,
+  /\boh[,\s]+christ\b/i,
+  /\bgood\s+god\b/i,
+  /\bgod\s+almighty\b/i,
+  /\boh[,\s]+my\s+lord\b/i,
+  /\bgood\s+lord\b/i,
+];
+
+// Unmistakable religious/worship line phrases that protect genuine religious references to God/Jesus/Lord
+const RELIGIOUS_LINE_STRONG_RX = /\b(?:hallelujah|alleluia|hosanna|amen|praise\s+(?:you|him|the\s+lord|god|jesus|his\s+name)|worship(?:ping|ing)?\s+(?:you|him|god|the\s+lord|jesus)|savior|saviour|redeemer|messiah|salvation|gospel|scripture|psalm|baptiz\w*|crucif\w*|resurrect\w*|calvary|bethlehem|nazareth|galilee|jerusalem|holy\s+spirit|holy\s+ghost|holy\s+name|holy\s+one|lamb\s+of\s+god|son\s+of\s+god|son\s+of\s+man|king\s+of\s+kings|lord\s+of\s+lords|prince\s+of\s+peace|alpha\s+and\s+omega|jehovah|yahweh|emmanuel|immanuel|elohim|adonai|mighty\s+to\s+save|amazing\s+grace|worthy\s+is\s+the\s+lamb|glory\s+to\s+god|how\s+great\s+thou\s+art|how\s+great\s+is\s+our\s+god|in\s+jesus(?:'s|'|\s)\s*name|praise\s+the\s+lord|bless\s+the\s+lord|thank\s+you\s+(?:lord|jesus|god)|love\s+you\s+(?:lord|jesus|god))\b/i;
+
+const RELIGIOUS_LINE_PHRASE_GUARDS = [
+  /\b(?:jesus\s+christ|christ\s+jesus)\s+(?:is|was|will|has|had|our|my|the|son|lord|king|savior|saviour|died|rose|lives|reigns|saves|loves|came|born)\b/i,
+  /\b(?:in|of|through|by|for|to|with|unto|before|praise|thank|love|serve|follow|trust|believe\s+in|worship|know|seek|call\s+on|name\s+of|blood\s+of|grace\s+of|love\s+of|cross\s+of|body\s+of|spirit\s+of|word\s+of|church\s+of|gospel\s+of)\s+(?:jesus\s+christ|christ\s+jesus)\b/i,
+  /\b(?:oh|o)[,\s]+(?:my\s+)?god[,\s]+(?:you\s+are|you're|thou\s+art|our\s+help|of\s+\w+|my\s+(?:god|king|lord|rock|savior|saviour|strength|father|shepherd|refuge|shield)|we\s+(?:praise|worship|thank|love|pray|lift|bow|seek|trust)|i\s+(?:praise|worship|thank|love|pray|trust|seek|need\s+you|surrender|lift|bow)|have\s+mercy|forgive|hear\s+(?:my|our)\s+prayer|bless|be\s+glorified|how\s+great|beyond\s+all)\b/i,
+  /\b(?:a|our|the|such\s+a|what\s+a|is\s+a|you(?:'re|\s+are)\s+a)\s+good[,\s]+(?:good\s+)?(?:god|lord)\b/i,
+  /\b(?:good|lord)\s+god\s+almighty\b/i,
+  /\b(?:oh|o)[,\s]+(?:my\s+)?lord[,\s]+(?:my\s+god|you\s+are|you're|thou\s+art|we\s+(?:praise|worship|thank|love|pray)|i\s+(?:praise|worship|thank|love|pray|trust|need\s+you)|have\s+mercy|forgive|hear|bless|how\s+great|our\s+lord)\b/i,
+  /\b(?:oh|o)[,\s]+(?:sweet\s+)?jesus[,\s]+(?:you\s+are|you're|i\s+(?:love|praise|worship|thank|trust|need|surrender)|my\s+(?:savior|saviour|lord|king|friend|redeemer)|have\s+mercy|save|heal|hold|forgive|come\s+into|we\s+(?:praise|worship|love|thank))\b/i,
+];
+
+const RELIGIOUS_METADATA_RX = /\b(?:worship|gospel|hymn|hymns|praise\s*(?:&|and)\s*worship|christian|ccm|hillsong|bethel\s+music|elevation\s+worship|maverick\s+city|chris\s+tomlin|lauren\s+daigle|crowder|for\s+king\s*(?:&|and)\s*country|phil\s+wickham|brandon\s+lake|casting\s+crowns|mercyme|tobymac|skillet|needtobreathe|kari\s+jobe|cece\s+winans|kirk\s+franklin|matt\s+redman|shane\s*(?:&|and)\s*shane|cory\s+asbury|tauren\s+wells|anne\s+wilson|zach\s+williams|jeremy\s+camp|michael\s+w\.?\s+smith|amy\s+grant|matthew\s+west|newsboys|third\s+day|switchfoot|dc\s+talk|relient\s+k|passion\s+music|jesus\s+culture|upperroom|vertical\s+worship|housefires|planetshakers|rend\s+collective|we\s+the\s+kingdom|tasha\s+cobbs|sinach|don\s+moen|stuart\s+townend|getty|tabernacle\s+choir|nativity|carols?)\b/i;
+
+const RELIGIOUS_SONG_STRONG_TERMS = [
+  /\bhallelujah\b/i, /\balleluia\b/i, /\bhosanna\b/i, /\bsaviou?r\b/i,
+  /\bredeemer\b/i, /\bmessiah\b/i, /\bsalvation\b/i, /\bholy\s+spirit\b/i,
+  /\bking\s+of\s+kings\b/i, /\blord\s+of\s+lords\b/i, /\blamb\s+of\s+god\b/i,
+  /\bson\s+of\s+god\b/i, /\bcalvary\b/i, /\bresurrect\w*\b/i, /\bjehovah\b/i,
+  /\byahweh\b/i, /\b(?:e|i)mmanuel\b/i, /\bpraise\s+the\s+lord\b/i,
+  /\bbless\s+the\s+lord\b/i, /\bworship\s+you\b/i, /\bpraise\s+you\b/i,
+  /\bglory\s+to\s+god\b/i, /\bamazing\s+grace\b/i, /\bin\s+jesus(?:'s|'|\s)\s*name\b/i,
+];
+
+const RELIGIOUS_SONG_SUPPORT_TERMS = [
+  /\bamen\b/i, /\bpraise\b/i, /\bworship\b/i, /\bgrace\b/i, /\bmercy\b/i,
+  /\bthrone\b/i, /\balmighty\b/i, /\brisen\b/i, /\brighteous\w*\b/i,
+  /\bgospel\b/i, /\bpsalm\b/i, /\bkneel\b/i, /\baltar\b/i, /\bheavenly\b/i,
+  /\bhymn\b/i, /\bglory\b/i, /\bcross\b/i, /\bsinners?\b/i, /\brepent\b/i,
+];
+
+const HARDCORE_PROFANITY_PATTERNS = BLOCKED_WORD_PATTERNS.filter((rx) => rx.source !== "\\bhell\\b");
+
 const BLOCKED_PODCAST_CATEGORIES = [
   "nsfw", "explicit", "adult", "erotica", "pornography", "xxx"
 ];
@@ -87,6 +155,7 @@ let isPaused = true;
 let isMuted = false;
 let userVolume = loadUserVolumeFromStorage();
 let lyricMuteEnabled = loadLyricMuteSettingFromStorage();
+let lordsNameFilterLocalPref = loadLordsNameFilterSettingFromStorage();
 let autoScanEnabled = loadAutoScanSettingFromStorage();
 let lyricAutoMutedActive = false;
 let currentSyncedTrackUri = null;
@@ -219,6 +288,38 @@ function saveLyricMuteSettingToStorage(val) {
   try {
     localStorage.setItem(LYRIC_MUTE_STORAGE_KEY, String(Boolean(val)));
   } catch (e) {}
+}
+
+function loadLordsNameFilterSettingFromStorage() {
+  try {
+    const raw = localStorage.getItem(LORDS_NAME_FILTER_STORAGE_KEY);
+    return raw === null ? true : raw === "true";
+  } catch (e) {
+    return true;
+  }
+}
+
+function saveLordsNameFilterSettingToStorage(val) {
+  lordsNameFilterLocalPref = Boolean(val);
+  try {
+    localStorage.setItem(LORDS_NAME_FILTER_STORAGE_KEY, String(lordsNameFilterLocalPref));
+  } catch (e) {}
+}
+
+function isLordsNameFilterControlledByParent() {
+  return Boolean(
+    typeof studioFamilyState !== "undefined" &&
+    studioFamilyState.paired &&
+    !studioFamilyState.isParent &&
+    studioFamilyState.policy?.music
+  );
+}
+
+function isLordsNameFilterEnabled() {
+  if (isLordsNameFilterControlledByParent()) {
+    return studioFamilyState.policy.music.filterLordsNameInVain !== false;
+  }
+  return Boolean(lordsNameFilterLocalPref);
 }
 
 function loadAutoScanSettingFromStorage() {
@@ -552,15 +653,110 @@ function containsStudioCustomBlockedWord(text) {
   });
 }
 
-function containsBlockedWord(text) {
+function isReligiousTrackMetadata(track) {
+  if (!track || typeof track !== "object") return false;
+  const parts = [
+    track.name || "",
+    track.album?.name || "",
+    ...(Array.isArray(track.artists) ? track.artists.map((a) => a?.name || "") : []),
+    ...(Array.isArray(track.genres) ? track.genres : []),
+  ];
+  const combined = parts.join(" ");
+  if (!combined.trim()) return false;
+  return RELIGIOUS_METADATA_RX.test(combined);
+}
+
+function isReligiousLine(text) {
+  const str = String(text || "").trim();
+  if (!str) return false;
+  if (RELIGIOUS_LINE_STRONG_RX.test(str)) return true;
+  return RELIGIOUS_LINE_PHRASE_GUARDS.some((rx) => rx.test(str));
+}
+
+function isReligiousSongContext(lines, track = null) {
+  const lineTexts = Array.isArray(lines)
+    ? lines.map((l) => (typeof l === "string" ? l : String(l?.text || ""))).filter(Boolean)
+    : [];
+  const fullText = lineTexts.join("\n");
+
+  // Hardcore profanity disqualifies a song from being treated as a worship/religious song
+  if (fullText && HARDCORE_PROFANITY_PATTERNS.some((rx) => rx.test(fullText))) {
+    return false;
+  }
+  if (isReligiousTrackMetadata(track)) return true;
+  if (!fullText) return false;
+
+  let strongHits = 0;
+  for (const rx of RELIGIOUS_SONG_STRONG_TERMS) {
+    if (rx.test(fullText)) strongHits += 1;
+    if (strongHits >= 2) return true;
+  }
+  let supportHits = 0;
+  for (const rx of RELIGIOUS_SONG_SUPPORT_TERMS) {
+    if (rx.test(fullText)) supportHits += 1;
+  }
+  return (strongHits >= 1 && supportHits >= 2) || supportHits >= 4;
+}
+
+function findLordsNameMatchesInText(text, opts = {}) {
+  const str = String(text || "");
+  if (!str) return [];
+  const forceEnabled = opts.forceEnabled === true;
+  if (!forceEnabled && !isLordsNameFilterEnabled()) return [];
+
+  const hits = [];
+  const collect = (patterns) => {
+    for (const rx of patterns) {
+      const gRx = new RegExp(rx.source, "gi");
+      let m;
+      while ((m = gRx.exec(str)) !== null) {
+        hits.push({
+          word: m[0],
+          index: m.index,
+          length: m[0].length,
+          category: "lords_name",
+        });
+      }
+    }
+  };
+
+  // Always catch overtly profane Lord's name curses
+  collect(LORDS_NAME_ALWAYS_PROFANE_PATTERNS);
+
+  // Context-aware Lord's name in vain expressions — skip if religious song or reverent line
+  const religiousSong = Boolean(opts.isReligiousSong) || isReligiousTrackMetadata(opts.track);
+  if (!religiousSong && !isReligiousLine(str)) {
+    collect(LORDS_NAME_IN_VAIN_PATTERNS);
+  }
+
+  hits.sort((a, b) => a.index - b.index || b.length - a.length);
+  const deduped = [];
+  for (const h of hits) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && h.index < prev.index + prev.length) continue;
+    deduped.push(h);
+  }
+  return deduped;
+}
+
+function containsLordsNameInVain(text, opts = {}) {
+  return findLordsNameMatchesInText(text, opts).length > 0;
+}
+
+function containsBlockedWord(text, opts = {}) {
   if (!text) return false;
   const str = String(text);
-  return BLOCKED_WORD_PATTERNS.some((rx) => rx.test(str)) || containsStudioCustomBlockedWord(str);
+  return (
+    BLOCKED_WORD_PATTERNS.some((rx) => rx.test(str)) ||
+    containsStudioCustomBlockedWord(str) ||
+    containsLordsNameInVain(str, opts)
+  );
 }
 
 function isSafePodcastMetadata({ explicit = false, title = "", author = "", categories = [] }) {
   if (isExplicitFlagged(explicit)) return false;
-  if (containsBlockedWord(title) || containsBlockedWord(author)) {
+  const pseudoTrack = { name: title, artists: [{ name: author }], genres: Array.isArray(categories) ? categories : [categories] };
+  if (containsBlockedWord(title, { track: pseudoTrack }) || containsBlockedWord(author, { track: pseudoTrack })) {
     return false;
   }
   const catList = Array.isArray(categories) ? categories : [categories];
@@ -577,7 +773,7 @@ function isCleanTrack(track) {
     track &&
     track.uri &&
     track.explicit !== true &&
-    !containsBlockedWord(track.name || "") &&
+    !containsBlockedWord(track.name || "", { track }) &&
     !containsStudioCustomBlockedWord(artistStr)
   );
 }

@@ -69,7 +69,73 @@ const BLOCKED_WORD_PATTERNS = [
   /\btwat(?:s)?\b/i,
   /\bfagg?ot(?:s|ry)?\b/i,
   /\bfag(?:s)?\b/i,
+  /\bretard(?:ed|s)?\b/i,
+  /\bhell\b/i,
 ];
+
+const LORDS_NAME_ALWAYS_PROFANE_PATTERNS = [
+  /\bgod[\s-]+d[a\*@]mn(?:ed|it|ing)?\b/i,
+  /\bgod[\s-]*dammit\b/i,
+  /\bjesus\s+(?:f[\*u@]ck(?:ing|in'?)|motherf[\*u@]ck(?:ing|in'?)|h\.?)\s+christ\b/i,
+  /\boh[,\s]+my\s+f[\*u@]ck(?:ing|in'?)\s+god\b/i,
+];
+
+const LORDS_NAME_IN_VAIN_PATTERNS = [
+  /\boh[,\s]+my\s+(?:(?:freak(?:ing|in'?)|good|sweet|dear|actual|literal)\s+)?god\b/i,
+  /\bo[,\s]+my\s+god\b/i,
+  /\bo-?m-?g\b/i,
+  /\boh[,\s]+god\b/i,
+  /\bmy\s+god\s*!/i,
+  /\bfor\s+god(?:'s|s)?\s+sake(?:s)?\b/i,
+  /\bfor\s+christ(?:'s|s)?\s+sake(?:s)?\b/i,
+  /\bfor\s+chrissake(?:s)?\b/i,
+  /\bfor\s+the\s+love\s+of\s+(?:god|christ|jesus)\b/i,
+  /\b(?:what|why|who|where|how)\s+in\s+(?:god(?:'s|s)?|christ(?:'s|s)?|the\s+lord(?:'s|s)?)\s+name\b/i,
+  /\b(?:i\s+)?sw(?:ear|ore)\s+to\s+god\b/i,
+  /\bjesus\s+christ\b/i,
+  /\boh[,\s]+(?:sweet\s+|dear\s+)?jesus\b/i,
+  /\bsweet\s+(?:baby\s+)?jesus\b/i,
+  /\bjesus\s*!/i,
+  /\bchrist\s+almighty\b/i,
+  /\boh[,\s]+christ\b/i,
+  /\bgood\s+god\b/i,
+  /\bgod\s+almighty\b/i,
+  /\boh[,\s]+my\s+lord\b/i,
+  /\bgood\s+lord\b/i,
+];
+
+const RELIGIOUS_LINE_STRONG_RX = /\b(?:hallelujah|alleluia|hosanna|amen|praise\s+(?:you|him|the\s+lord|god|jesus|his\s+name)|worship(?:ping|ing)?\s+(?:you|him|god|the\s+lord|jesus)|savior|saviour|redeemer|messiah|salvation|gospel|scripture|psalm|baptiz\w*|crucif\w*|resurrect\w*|calvary|bethlehem|nazareth|galilee|jerusalem|holy\s+spirit|holy\s+ghost|holy\s+name|holy\s+one|lamb\s+of\s+god|son\s+of\s+god|son\s+of\s+man|king\s+of\s+kings|lord\s+of\s+lords|prince\s+of\s+peace|alpha\s+and\s+omega|jehovah|yahweh|emmanuel|immanuel|elohim|adonai|mighty\s+to\s+save|amazing\s+grace|worthy\s+is\s+the\s+lamb|glory\s+to\s+god|how\s+great\s+thou\s+art|how\s+great\s+is\s+our\s+god|in\s+jesus(?:'s|'|\s)\s*name|praise\s+the\s+lord|bless\s+the\s+lord|thank\s+you\s+(?:lord|jesus|god)|love\s+you\s+(?:lord|jesus|god))\b/i;
+
+const RELIGIOUS_LINE_PHRASE_GUARDS = [
+  /\b(?:jesus\s+christ|christ\s+jesus)\s+(?:is|was|will|has|had|our|my|the|son|lord|king|savior|saviour|died|rose|lives|reigns|saves|loves|came|born)\b/i,
+  /\b(?:in|of|through|by|for|to|with|unto|before|praise|thank|love|serve|follow|trust|believe\s+in|worship|know|seek|call\s+on|name\s+of|blood\s+of|grace\s+of|love\s+of|cross\s+of|body\s+of|spirit\s+of|word\s+of|church\s+of|gospel\s+of)\s+(?:jesus\s+christ|christ\s+jesus)\b/i,
+  /\b(?:oh|o)[,\s]+(?:my\s+)?god[,\s]+(?:you\s+are|you're|thou\s+art|our\s+help|of\s+\w+|my\s+(?:god|king|lord|rock|savior|saviour|strength|father|shepherd|refuge|shield)|we\s+(?:praise|worship|thank|love|pray|lift|bow|seek|trust)|i\s+(?:praise|worship|thank|love|pray|trust|seek|need\s+you|surrender|lift|bow)|have\s+mercy|forgive|hear\s+(?:my|our)\s+prayer|bless|be\s+glorified|how\s+great|beyond\s+all)\b/i,
+  /\b(?:a|our|the|such\s+a|what\s+a|is\s+a|you(?:'re|\s+are)\s+a)\s+good[,\s]+(?:good\s+)?(?:god|lord)\b/i,
+  /\b(?:good|lord)\s+god\s+almighty\b/i,
+  /\b(?:oh|o)[,\s]+(?:my\s+)?lord[,\s]+(?:my\s+god|you\s+are|you're|thou\s+art|we\s+(?:praise|worship|thank|love|pray)|i\s+(?:praise|worship|thank|love|pray|trust|need\s+you)|have\s+mercy|forgive|hear|bless|how\s+great|our\s+lord)\b/i,
+  /\b(?:oh|o)[,\s]+(?:sweet\s+)?jesus[,\s]+(?:you\s+are|you're|i\s+(?:love|praise|worship|thank|trust|need|surrender)|my\s+(?:savior|saviour|lord|king|friend|redeemer)|have\s+mercy|save|heal|hold|forgive|come\s+into|we\s+(?:praise|worship|love|thank))\b/i,
+];
+
+function isReligiousLine(text) {
+  const str = String(text || "").trim();
+  if (!str) return false;
+  if (RELIGIOUS_LINE_STRONG_RX.test(str)) return true;
+  return RELIGIOUS_LINE_PHRASE_GUARDS.some((rx) => rx.test(str));
+}
+
+function inferWindowCategory(w) {
+  if (w && (w.category === "lords_name" || w.category === "profanity")) return w.category;
+  const word = String(w?.word || "").trim();
+  if (!word) return "profanity";
+  if (BLOCKED_WORD_PATTERNS.some((rx) => rx.test(word))) return "profanity";
+  if (
+    LORDS_NAME_ALWAYS_PROFANE_PATTERNS.some((rx) => rx.test(word)) ||
+    LORDS_NAME_IN_VAIN_PATTERNS.some((rx) => rx.test(word))
+  ) {
+    return "lords_name";
+  }
+  return "profanity";
+}
 
 const ALLOWED_ORIGINS = new Set([
   "https://clean-music.tvstandselect.workers.dev",
@@ -228,21 +294,42 @@ function normalizeSongKey(rawKey) {
   return cleaned;
 }
 
-function findBlockedMatches(text) {
+function findBlockedMatches(text, opts = {}) {
   const str = String(text || "");
   const hits = [];
   for (const rx of BLOCKED_WORD_PATTERNS) {
     const gRx = new RegExp(rx.source, "gi");
     let m;
     while ((m = gRx.exec(str)) !== null) {
-      hits.push({ word: m[0], index: m.index, length: m[0].length });
+      hits.push({ word: m[0], index: m.index, length: m[0].length, category: "profanity" });
     }
   }
-  hits.sort((a, b) => a.index - b.index);
+  if (opts.filterLordsNameInVain !== false) {
+    for (const rx of LORDS_NAME_ALWAYS_PROFANE_PATTERNS) {
+      const gRx = new RegExp(rx.source, "gi");
+      let m;
+      while ((m = gRx.exec(str)) !== null) {
+        hits.push({ word: m[0], index: m.index, length: m[0].length, category: "lords_name" });
+      }
+    }
+    if (!opts.isReligiousSong && !isReligiousLine(str)) {
+      for (const rx of LORDS_NAME_IN_VAIN_PATTERNS) {
+        const gRx = new RegExp(rx.source, "gi");
+        let m;
+        while ((m = gRx.exec(str)) !== null) {
+          hits.push({ word: m[0], index: m.index, length: m[0].length, category: "lords_name" });
+        }
+      }
+    }
+  }
+  hits.sort((a, b) => a.index - b.index || (a.category === "profanity" ? -1 : 1) || b.length - a.length);
   const deduped = [];
   for (const h of hits) {
     const prev = deduped[deduped.length - 1];
-    if (prev && h.index < prev.index + prev.length) continue;
+    if (prev && h.index < prev.index + prev.length) {
+      if (prev.category !== "profanity" && h.category === "profanity") prev.category = "profanity";
+      continue;
+    }
     deduped.push(h);
   }
   return deduped;
@@ -271,13 +358,14 @@ function sanitizeAndDedupeWindows(rawWindows) {
     const word = String(w.word || "swear").trim().slice(0, 32) || "swear";
     const lineText = String(w.lineText || "").trim().slice(0, 140);
     const source = inferWindowSource(w, hasAiSibling);
+    const category = inferWindowCategory(w);
     const calibrated = source !== "lrc";
     const aiMissCount = isAiLockedSource(source)
       ? 0
       : Math.min(10, Math.max(0, Math.floor(Number(w.aiMissCount) || 0)));
     const id = String(w.id || `cue_${startMs}_${endMs}`).slice(0, 64);
 
-    valid.push({ id, word, startMs, endMs, lineText, source, calibrated, aiMissCount });
+    valid.push({ id, word, startMs, endMs, lineText, source, category, calibrated, aiMissCount });
   }
 
   valid.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
@@ -300,6 +388,9 @@ function sanitizeAndDedupeWindows(rawWindows) {
       } else if (curPrio === prevPrio) {
         prev.endMs = Math.min(prev.startMs + MAX_SINGLE_WINDOW_MS, Math.max(prev.endMs, w.endMs));
         prev.aiMissCount = Math.max(prev.aiMissCount || 0, w.aiMissCount || 0);
+      }
+      if (prev.category !== "profanity" && w.category === "profanity") {
+        prev.category = "profanity";
       }
       if (w.word && w.word !== "swear" && !prev.word.toLowerCase().includes(w.word.toLowerCase())) {
         prev.word = prev.word === "swear"
@@ -370,38 +461,66 @@ async function readBoundedText(request, maxBytes) {
   return new TextDecoder().decode(merged);
 }
 
-// Extract swear-word millisecond windows from Whisper's word/segment timestamps
-function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs) {
+// Extract swear-word and multi-word phrase millisecond windows from Whisper's word/segment timestamps
+function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs, opts = {}) {
   const hits = [];
   const baseMs = Math.max(0, Math.round(Number(clipStartMs) || 0));
   const durMs = Math.max(1000, Math.round(Number(clipDurationMs) || 10000));
+  const matchOpts = {
+    filterLordsNameInVain: opts.filterLordsNameInVain !== false,
+    isReligiousSong: Boolean(opts.isReligiousSong) || isReligiousLine(aiRes?.text || ""),
+  };
 
-  const addWordHit = (wordText, relStartSec, relEndSec, contextLine) => {
-    const matches = findBlockedMatches(wordText);
-    if (!matches.length) return;
+  const pushHitWindow = (matchedWord, category, relStartSec, relEndSec, contextLine, maxSpanMs = 1000) => {
     const rawStart = Math.max(0, Math.round((Number(relStartSec) || 0) * 1000));
     const parsedEnd = Math.round((Number(relEndSec) || (rawStart / 1000 + 0.45)) * 1000);
-    // Cap stretched single-word Whisper durations so mutes stay tight around just the word (~0.45s–1.1s)
-    const clampedEnd = Math.min(rawStart + 1000, Math.max(rawStart + 240, parsedEnd));
+    const clampedEnd = Math.min(rawStart + maxSpanMs, Math.max(rawStart + 240, parsedEnd));
     const startMs = Math.max(0, baseMs + rawStart - 130);
     const endMs = Math.min(baseMs + durMs + 250, baseMs + clampedEnd + 130);
     hits.push({
       id: `ai_${startMs}_${endMs}`,
-      word: matches[0].word,
+      word: matchedWord,
       startMs,
       endMs: Math.max(startMs + 420, endMs),
-      lineText: String(contextLine || wordText || "").trim().slice(0, 140),
+      lineText: String(contextLine || matchedWord || "").trim().slice(0, 140),
       source: "ai",
+      category: category || "profanity",
       calibrated: true,
     });
   };
 
-  // 1. Check top-level words array if provided
-  if (Array.isArray(aiRes?.words) && aiRes.words.length > 0) {
-    for (const w of aiRes.words) {
+  const scanWordArray = (wordsArr, contextLine) => {
+    const spans = [];
+    let joined = "";
+    for (const w of wordsArr) {
       if (!w) continue;
-      addWordHit(w.word || w.text || "", w.start, w.end, aiRes.text || "");
+      const tok = String(w.word || w.text || "").trim();
+      if (!tok) continue;
+      if (joined.length > 0) joined += " ";
+      const startChar = joined.length;
+      joined += tok;
+      spans.push({
+        startChar,
+        endChar: joined.length,
+        startSec: Number(w.start) || 0,
+        endSec: Number(w.end) || ((Number(w.start) || 0) + 0.45),
+      });
     }
+    if (!joined) return;
+    const matches = findBlockedMatches(joined, matchOpts);
+    for (const m of matches) {
+      const covered = spans.filter((sp) => sp.endChar > m.index && sp.startChar < m.index + m.length);
+      if (!covered.length) continue;
+      const firstSec = covered[0].startSec;
+      const lastSec = covered[covered.length - 1].endSec;
+      const maxSpanMs = covered.length > 1 ? Math.min(2600, covered.length * 750) : 1000;
+      pushHitWindow(m.word, m.category, firstSec, lastSec, contextLine || joined, maxSpanMs);
+    }
+  };
+
+  // 1. Check top-level words array if provided (handles both single words and multi-word phrases like "Oh my God")
+  if (Array.isArray(aiRes?.words) && aiRes.words.length > 0) {
+    scanWordArray(aiRes.words, aiRes.text || "");
   }
 
   // 2. Check segments (with inner words[] when present, or tight proportional timing inside short segments)
@@ -412,14 +531,11 @@ function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs) {
       if (!segText) continue;
 
       if (Array.isArray(seg.words) && seg.words.length > 0) {
-        for (const w of seg.words) {
-          if (!w) continue;
-          addWordHit(w.word || w.text || "", w.start, w.end, segText);
-        }
+        scanWordArray(seg.words, segText);
         continue;
       }
 
-      const matches = findBlockedMatches(segText);
+      const matches = findBlockedMatches(segText, matchOpts);
       if (!matches.length) continue;
       const segStartSec = Math.max(0, Number(seg.start) || 0);
       const segEndSec = Math.max(segStartSec + 0.4, Number(seg.end) || (segStartSec + 2.5));
@@ -431,7 +547,8 @@ function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs) {
         const endRatio = (m.index + m.length) / totalLen;
         const relStart = segStartSec + segDurSec * startRatio;
         const relEnd = Math.max(relStart + 0.32, segStartSec + segDurSec * endRatio);
-        addWordHit(m.word, relStart, relEnd, segText);
+        const phraseWords = m.word.split(/\s+/).filter(Boolean).length;
+        pushHitWindow(m.word, m.category, relStart, relEnd, segText, phraseWords > 1 ? 2200 : 1000);
       }
     }
   }
@@ -439,12 +556,14 @@ function extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs) {
   // 3. Fallback if only top-level text was returned
   if (hits.length === 0 && typeof aiRes?.text === "string" && aiRes.text.trim()) {
     const fullText = aiRes.text.trim();
-    const matches = findBlockedMatches(fullText);
+    const matches = findBlockedMatches(fullText, matchOpts);
     const totalLen = Math.max(1, fullText.length);
     for (const m of matches) {
       const centerRatio = (m.index + m.length * 0.5) / totalLen;
       const centerSec = (durMs / 1000) * centerRatio;
-      addWordHit(m.word, Math.max(0, centerSec - 0.3), centerSec + 0.3, fullText);
+      const phraseWords = m.word.split(/\s+/).filter(Boolean).length;
+      const halfSec = phraseWords > 1 ? 0.55 : 0.3;
+      pushHitWindow(m.word, m.category, Math.max(0, centerSec - halfSec), centerSec + halfSec, fullText, phraseWords > 1 ? 2200 : 1000);
     }
   }
 
@@ -623,6 +742,8 @@ async function handleScanClip(request, env) {
   const clipStartMs = Math.max(0, Math.round(Number(body?.clipStartMs) || 0));
   const clipDurationMs = Math.min(20000, Math.max(1000, Math.round(Number(body?.clipDurationMs) || 10000)));
   const promptHint = String(body?.promptHint || "").trim().slice(0, 180);
+  const filterLordsNameInVain = body?.filterLordsNameInVain !== false;
+  const isReligiousSong = Boolean(body?.isReligiousSong);
 
   const aiInput = {
     audio: audioBase64,
@@ -642,7 +763,10 @@ async function handleScanClip(request, env) {
     return jsonResponse({ ok: false, error: `AI transcription error: ${errMsg.slice(0, 140)}` }, 502);
   }
 
-  const hits = extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs);
+  const hits = extractBlockedWindowsFromWhisper(aiRes, clipStartMs, clipDurationMs, {
+    filterLordsNameInVain,
+    isReligiousSong,
+  });
 
   console.log(
     JSON.stringify({

@@ -917,6 +917,13 @@ function applyStudioFamilyPolicyUI() {
       saveLyricMuteSettingToStorage(true);
       updateLyricMuteButton();
     }
+    const nextLordsSetting = typeof isLordsNameFilterEnabled === "function" ? isLordsNameFilterEnabled() : true;
+    if (window.__lastAppliedLordsNameFilter !== nextLordsSetting) {
+      window.__lastAppliedLordsNameFilter = nextLordsSetting;
+      if (typeof handleLordsNameFilterPolicyChanged === "function") {
+        handleLordsNameFilterPolicyChanged();
+      }
+    }
     if (mu.autoScanAllowed === false && autoScanEnabled) {
       autoScanEnabled = false;
       saveAutoScanSettingToStorage(false);

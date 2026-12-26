@@ -72,7 +72,7 @@ const BLOCKED_WORD_PATTERNS = [
 ];
 
 const ALLOWED_ORIGINS = new Set([
-  "https://clean-player.tvstandselect.workers.dev",
+  "https://clean-music.tvstandselect.workers.dev",
 ]);
 
 function isAllowedOrigin(origin) {

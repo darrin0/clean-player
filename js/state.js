@@ -6,7 +6,7 @@ const CLIENT_ID = "4e43e68547654acb88ecb26145d83b46";
 const RSS_PROXY_URL = "https://clean-play-rss.tvstandselect.workers.dev";
 const CLEAN_PLAYER_API_BASE = window.location.hostname.endsWith("workers.dev")
   ? ""
-  : "https://clean-player.tvstandselect.workers.dev";
+  : "https://clean-music.tvstandselect.workers.dev";
 const SHARED_MUTES_API_URL = `${CLEAN_PLAYER_API_BASE}/api/mutes`;
 const SCAN_CLIP_API_URL = `${CLEAN_PLAYER_API_BASE}/api/scan-clip`;
 const REDIRECT_URI = window.location.origin + window.location.pathname;

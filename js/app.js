@@ -324,7 +324,7 @@ function initPwaInstallHelper() {
         await navigator.clipboard.writeText(`${window.location.origin}/?install=1`);
         textEl.textContent = "Link copied! Open Chrome, paste into the address bar, and tap Install.";
       } catch {
-        textEl.textContent = "Open clean-player.tvstandselect.workers.dev directly in Chrome to install.";
+        textEl.textContent = "Open clean-music.tvstandselect.workers.dev directly in Chrome to install.";
       }
       return;
     }
